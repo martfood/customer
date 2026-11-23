@@ -199,6 +199,274 @@ class _VendorScreenState extends State<VendorScreen> {
     return {'basePrice': basePrice, 'promoPrice': promoPrice};
   }
 
+  bool _isBulkItem(Map<String, dynamic> item) {
+    final orderType = (item['orderType'] ?? '').toString().toLowerCase().trim();
+    final cat = (item['mealCategory'] ?? item['category'] ?? '')
+        .toString()
+        .toLowerCase();
+    return orderType == 'bulk' ||
+        item['isBulkMeal'] == true ||
+        cat.contains('bulk') ||
+        cat.contains('schedule') ||
+        item['orderStartTime'] != null ||
+        item['orderStarttime'] != null ||
+        item['deliveryStartTime'] != null ||
+        item['deliveryStarttime'] != null;
+  }
+
+  List<Widget> _buildCategorySectionSlivers({
+    required BuildContext context,
+    String? sectionTitle,
+    required List<Map<String, dynamic>> items,
+    required String fallbackCategory,
+    required bool isStoreOpen,
+    required Color cardBackgroundColor,
+    required double distanceKm,
+    required Map<String, dynamic> vendorData,
+    required Color primaryTextColor,
+    required Color mutedTextColor,
+  }) {
+    if (items.isEmpty) return const [];
+
+    final bulkItems = items.where(_isBulkItem).toList();
+    final standardItems = items.where((item) => !_isBulkItem(item)).toList();
+
+    final slivers = <Widget>[];
+
+    if (sectionTitle != null && sectionTitle.isNotEmpty) {
+      slivers.add(
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16.w, 20.h, 16.w, 8.h),
+            child: Text(
+              sectionTitle,
+              style: TextStyle(
+                fontSize: AppTypography.font(AppFontSizes.titleMedium),
+                fontWeight: FontWeight.w800,
+                color: primaryTextColor,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (bulkItems.isNotEmpty) {
+      slivers.add(
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            16.w,
+            (sectionTitle != null && sectionTitle.isNotEmpty) ? 4.h : 20.h,
+            16.w,
+            standardItems.isEmpty ? 16.h : 0,
+          ),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, idx) {
+                final item = bulkItems[idx];
+                final title = item['name'] ?? 'Scheduled Order Item';
+                final photoUrl = item['photoUrl'] ?? '';
+                final prices = _resolvePrices(item, fallbackCategory);
+                final price = prices['basePrice'] ?? 0.0;
+                final promoPrice = prices['promoPrice'];
+
+                final rawOrderStart =
+                    item['orderStartTime'] ?? item['orderStarttime'];
+                final rawOrderClose = item['orderEndTime'] ??
+                    item['orderClosetime'] ??
+                    item['orderTimeClose'];
+                final rawDeliveryStart =
+                    item['deliveryStartTime'] ?? item['deliveryStarttime'];
+                final rawDeliveryClose =
+                    item['deliveryEndTime'] ?? item['deliveryClosetime'];
+
+                final orderWindow = MealTimeHelper.formatTimeWindow(
+                  rawOrderStart?.toString(),
+                  rawOrderClose?.toString(),
+                );
+                final deliveryWindow = MealTimeHelper.formatTimeWindow(
+                  rawDeliveryStart?.toString(),
+                  rawDeliveryClose?.toString(),
+                );
+                final rawClosesText =
+                    (item['orderClosesText'] ?? '').toString().trim();
+                final orderClosesText = rawClosesText.isNotEmpty
+                    ? rawClosesText
+                    : MealTimeHelper.calculateOrderClosesText(
+                        startTimeStr: rawOrderStart?.toString(),
+                        closeTimeStr: rawOrderClose?.toString(),
+                        deliveryStartTimeStr: rawDeliveryStart?.toString(),
+                        deliveryEndTimeStr: rawDeliveryClose?.toString(),
+                        orderWindowStr: orderWindow,
+                        deliveryWindowStr: deliveryWindow,
+                      );
+
+                return Padding(
+                  padding: EdgeInsets.only(bottom: 16.h),
+                  child: BulkMealCard(
+                    width: double.infinity,
+                    title: title,
+                    imageUrl: photoUrl,
+                    price: price,
+                    promoPrice: promoPrice,
+                    vendorName: null,
+                    vendorData: vendorData,
+                    orderTimeWindow: orderWindow,
+                    deliveryTimeWindow: deliveryWindow,
+                    orderClosesText: orderClosesText,
+                    orderStartTime: rawOrderStart?.toString(),
+                    orderCloseTime: rawOrderClose?.toString(),
+                    deliveryStartTime: rawDeliveryStart?.toString(),
+                    deliveryEndTime: rawDeliveryClose?.toString(),
+                    isClosed: !isStoreOpen,
+                    onTap: () {
+                      if (!isStoreOpen) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                                'Ordering is disabled as this store is currently closed.'),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                        return;
+                      }
+                      context.push('/food-details/$title', extra: {
+                        'vendorId': widget.vendorId,
+                        'docId': item['id'],
+                        'sourceCollection': _cachedCollectionName,
+                      });
+                    },
+                    onAddTap: () {
+                      if (!isStoreOpen) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                                'Ordering is disabled as this store is currently closed.'),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                        return;
+                      }
+                      context.push('/food-details/$title', extra: {
+                        'vendorId': widget.vendorId,
+                        'docId': item['id'],
+                        'sourceCollection': _cachedCollectionName,
+                      });
+                    },
+                  ),
+                );
+              },
+              childCount: bulkItems.length,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (standardItems.isNotEmpty) {
+      final isWide = MediaQuery.of(context).size.width >= 900;
+      final isTablet = MediaQuery.of(context).size.width >= 600;
+
+      slivers.add(
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            16.w,
+            (bulkItems.isNotEmpty ||
+                    (sectionTitle != null && sectionTitle.isNotEmpty))
+                ? 8.h
+                : 20.h,
+            16.w,
+            16.h,
+          ),
+          sliver: SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: isWide ? 4 : (isTablet ? 3 : 2),
+              mainAxisSpacing: 12.h,
+              crossAxisSpacing: 14.w,
+              childAspectRatio: isTablet ? 0.90 : 0.76,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, idx) {
+                final item = standardItems[idx];
+                final title = item['name'] ?? 'Product';
+                final photoUrl = item['photoUrl'] ?? '';
+                final prices = _resolvePrices(item, fallbackCategory);
+                final basePrice = prices['basePrice'];
+                final promoPrice = prices['promoPrice'];
+                final isPromoItem = promoPrice != null &&
+                    basePrice != null &&
+                    basePrice > promoPrice;
+                final mealCategory =
+                    item['mealCategory'] ?? item['category'] ?? '';
+                final inStock = item['inStock'] ?? true;
+                final quantity = item['quantity'] as num?;
+                final isOutOfStock =
+                    inStock == false || (quantity != null && quantity <= 0);
+
+                return FoodCardHorizontal(
+                  width: double.infinity,
+                  backgroundColor: cardBackgroundColor,
+                  title: title,
+                  imageUrl: photoUrl,
+                  rating: (item['rating'] as num?)?.toDouble() ?? 0.0,
+                  reviewsCount: (item['reviewsCount'] as num?)?.toInt() ?? 0,
+                  distanceKm: distanceKm,
+                  basePrice: basePrice,
+                  promoPrice: promoPrice,
+                  isPromo: isPromoItem,
+                  categoryName:
+                      mealCategory.isNotEmpty ? mealCategory : fallbackCategory,
+                  vendorName: null,
+                  isClosed: !isStoreOpen,
+                  isOutOfStock: isOutOfStock,
+                  vendorData: vendorData,
+                  onTap: () {
+                    if (!isStoreOpen) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                              'Ordering is disabled as this store is currently closed.'),
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                      return;
+                    }
+                    context.push('/food-details/$title', extra: {
+                      'vendorId': widget.vendorId,
+                      'docId': item['id'],
+                      'sourceCollection': _cachedCollectionName,
+                    });
+                  },
+                  onFavoriteTap: () {},
+                  onAddTap: () {
+                    if (!isStoreOpen) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                              'Ordering is disabled as this store is currently closed.'),
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                      return;
+                    }
+                    context.push('/food-details/$title', extra: {
+                      'vendorId': widget.vendorId,
+                      'docId': item['id'],
+                      'sourceCollection': _cachedCollectionName,
+                    });
+                  },
+                );
+              },
+              childCount: standardItems.length,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return slivers;
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1031,7 +1299,7 @@ class _VendorScreenState extends State<VendorScreen> {
                       ),
                     ),
 
-                  // ── Product Cards 2x2 Grid ──────────────────────────────
+                  // ── Product Cards ─────────────────────────────────────────
                   if (postsLoading)
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(16.w, 24.h, 16.w, 4.h),
@@ -1049,618 +1317,67 @@ class _VendorScreenState extends State<VendorScreen> {
                         ),
                       ),
                     )
-                  else if (itemsToDisplay.isEmpty)
-                    SliverFillRemaining(
-                      child: Center(
-                        child: Text(
-                          'No products available in this store yet.',
-                          style: TextStyle(
+                  else if (_selectedTab == 0) ...[
+                    // 'All' tab: Grouped vertically by category with category headers
+                    if (groupedSections.isEmpty ||
+                        groupedSections.values.every((l) => l.isEmpty))
+                      SliverFillRemaining(
+                        child: Center(
+                          child: Text(
+                            'No products available in this store yet.',
+                            style: TextStyle(
                               color: mutedTextColor,
-                              fontWeight: FontWeight.w600),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
+                      )
+                    else
+                      for (final sectionTitle in sectionTitles)
+                        if ((groupedSections[sectionTitle] ?? []).isNotEmpty)
+                          ..._buildCategorySectionSlivers(
+                            context: context,
+                            sectionTitle: sectionTitle,
+                            items: groupedSections[sectionTitle]!,
+                            fallbackCategory: category,
+                            isStoreOpen: isStoreOpen,
+                            cardBackgroundColor: cardBackgroundColor,
+                            distanceKm: distanceKm,
+                            vendorData: vendorData,
+                            primaryTextColor: primaryTextColor,
+                            mutedTextColor: mutedTextColor,
+                          ),
+                  ] else ...[
+                    // Specific category tab selected
+                    if (itemsToDisplay.isEmpty)
+                      SliverFillRemaining(
+                        child: Center(
+                          child: Text(
+                            'No products available in this category.',
+                            style: TextStyle(
+                              color: mutedTextColor,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      ..._buildCategorySectionSlivers(
+                        context: context,
+                        sectionTitle: null,
+                        items: itemsToDisplay,
+                        fallbackCategory: category,
+                        isStoreOpen: isStoreOpen,
+                        cardBackgroundColor: cardBackgroundColor,
+                        distanceKm: distanceKm,
+                        vendorData: vendorData,
+                        primaryTextColor: primaryTextColor,
+                        mutedTextColor: mutedTextColor,
                       ),
-                    )
-                  else ...[
-                    // If all items are bulk meals (or category is Bulk/Schedule), render 1x1 full-width list
-                    if (itemsToDisplay.every((item) {
-                      final orderType = (item['orderType'] ?? '')
-                          .toString()
-                          .toLowerCase()
-                          .trim();
-                      final cat =
-                          (item['mealCategory'] ?? item['category'] ?? '')
-                              .toString()
-                              .toLowerCase();
-                      return orderType == 'bulk' ||
-                          item['isBulkMeal'] == true ||
-                          cat.contains('bulk') ||
-                          cat.contains('schedule') ||
-                          item['orderStartTime'] != null ||
-                          item['orderStarttime'] != null ||
-                          item['deliveryStartTime'] != null ||
-                          item['deliveryStarttime'] != null;
-                    }))
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(16.w, 24.h, 16.w, 16.h),
-                        sliver: SliverList(
-                          delegate: SliverChildBuilderDelegate(
-                            (context, idx) {
-                              final item = itemsToDisplay[idx];
-                              final title =
-                                  item['name'] ?? 'Scheduled Order Item';
-                              final photoUrl = item['photoUrl'] ?? '';
-                              final prices = _resolvePrices(item, category);
-                              final price = prices['basePrice'] ?? 0.0;
-                              final promoPrice = prices['promoPrice'];
-
-                              final rawOrderStart = item['orderStartTime'] ??
-                                  item['orderStarttime'];
-                              final rawOrderClose = item['orderEndTime'] ??
-                                  item['orderClosetime'] ??
-                                  item['orderTimeClose'];
-                              final rawDeliveryStart =
-                                  item['deliveryStartTime'] ??
-                                      item['deliveryStarttime'];
-                              final rawDeliveryClose =
-                                  item['deliveryEndTime'] ??
-                                      item['deliveryClosetime'];
-
-                              final orderWindow =
-                                  MealTimeHelper.formatTimeWindow(
-                                rawOrderStart?.toString(),
-                                rawOrderClose?.toString(),
-                              );
-                              final deliveryWindow =
-                                  MealTimeHelper.formatTimeWindow(
-                                rawDeliveryStart?.toString(),
-                                rawDeliveryClose?.toString(),
-                              );
-                              final rawClosesText =
-                                  (item['orderClosesText'] ?? '')
-                                      .toString()
-                                      .trim();
-                              final orderClosesText = rawClosesText.isNotEmpty
-                                  ? rawClosesText
-                                  : MealTimeHelper.calculateOrderClosesText(
-                                      startTimeStr: rawOrderStart?.toString(),
-                                      closeTimeStr: rawOrderClose?.toString(),
-                                      deliveryStartTimeStr:
-                                          rawDeliveryStart?.toString(),
-                                      deliveryEndTimeStr:
-                                          rawDeliveryClose?.toString(),
-                                      orderWindowStr: orderWindow,
-                                      deliveryWindowStr: deliveryWindow,
-                                    );
-
-                              return Padding(
-                                padding: EdgeInsets.only(bottom: 16.h),
-                                child: BulkMealCard(
-                                  width: double.infinity,
-                                  title: title,
-                                  imageUrl: photoUrl,
-                                  price: price,
-                                  promoPrice: promoPrice,
-                                  vendorName: null,
-                                  vendorData: vendorData,
-                                  orderTimeWindow: orderWindow,
-                                  deliveryTimeWindow: deliveryWindow,
-                                  orderClosesText: orderClosesText,
-                                  orderStartTime: rawOrderStart?.toString(),
-                                  orderCloseTime: rawOrderClose?.toString(),
-                                  deliveryStartTime:
-                                      rawDeliveryStart?.toString(),
-                                  deliveryEndTime: rawDeliveryClose?.toString(),
-                                  isClosed: !isStoreOpen,
-                                  onTap: () {
-                                    if (!isStoreOpen) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                              'Ordering is disabled as this store is currently closed.'),
-                                          duration: Duration(seconds: 2),
-                                        ),
-                                      );
-                                      return;
-                                    }
-                                    context
-                                        .push('/food-details/$title', extra: {
-                                      'vendorId': widget.vendorId,
-                                      'docId': item['id'],
-                                      'sourceCollection': _cachedCollectionName,
-                                    });
-                                  },
-                                  onAddTap: () {
-                                    if (!isStoreOpen) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                              'Ordering is disabled as this store is currently closed.'),
-                                          duration: Duration(seconds: 2),
-                                        ),
-                                      );
-                                      return;
-                                    }
-                                    context
-                                        .push('/food-details/$title', extra: {
-                                      'vendorId': widget.vendorId,
-                                      'docId': item['id'],
-                                      'sourceCollection': _cachedCollectionName,
-                                    });
-                                  },
-                                ),
-                              );
-                            },
-                            childCount: itemsToDisplay.length,
-                          ),
-                        ),
-                      )
-                    else if (itemsToDisplay.every((item) {
-                      final orderType = (item['orderType'] ?? '')
-                          .toString()
-                          .toLowerCase()
-                          .trim();
-                      final cat =
-                          (item['mealCategory'] ?? item['category'] ?? '')
-                              .toString()
-                              .toLowerCase();
-                      final isBulk = orderType == 'bulk' ||
-                          item['isBulkMeal'] == true ||
-                          cat.contains('bulk') ||
-                          cat.contains('schedule') ||
-                          item['orderStartTime'] != null ||
-                          item['orderStarttime'] != null ||
-                          item['deliveryStartTime'] != null ||
-                          item['deliveryStarttime'] != null;
-                      return !isBulk;
-                    }))
-                      // All standard items: 2x2 grid
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(16.w, 24.h, 16.w, 4.h),
-                        sliver: SliverGrid(
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount:
-                                MediaQuery.of(context).size.width >= 900
-                                    ? 4
-                                    : (MediaQuery.of(context).size.width >= 600
-                                        ? 3
-                                        : 2),
-                            mainAxisSpacing: 12.h,
-                            crossAxisSpacing: 14.w,
-                            childAspectRatio:
-                                MediaQuery.of(context).size.width >= 600
-                                    ? 0.90
-                                    : 0.76,
-                          ),
-                          delegate: SliverChildBuilderDelegate(
-                            (context, idx) {
-                              final item = itemsToDisplay[idx];
-                              final title = item['name'] ?? 'Product';
-                              final photoUrl = item['photoUrl'] ?? '';
-                              final prices = _resolvePrices(item, category);
-                              final basePrice = prices['basePrice'];
-                              final promoPrice = prices['promoPrice'];
-                              final isPromoItem = promoPrice != null &&
-                                  basePrice != null &&
-                                  basePrice > promoPrice;
-                              final mealCategory = item['mealCategory'] ??
-                                  item['category'] ??
-                                  '';
-                              final inStock = item['inStock'] ?? true;
-                              final quantity = item['quantity'] as num?;
-                              final isOutOfStock = inStock == false ||
-                                  (quantity != null && quantity <= 0);
-
-                              return FoodCardHorizontal(
-                                width: double.infinity,
-                                backgroundColor: cardBackgroundColor,
-                                title: title,
-                                imageUrl: photoUrl,
-                                rating:
-                                    (item['rating'] as num?)?.toDouble() ?? 0.0,
-                                reviewsCount:
-                                    (item['reviewsCount'] as num?)?.toInt() ??
-                                        0,
-                                distanceKm: distanceKm,
-                                basePrice: basePrice,
-                                promoPrice: promoPrice,
-                                isPromo: isPromoItem,
-                                categoryName: mealCategory.isNotEmpty
-                                    ? mealCategory
-                                    : category,
-                                vendorName: null,
-                                isClosed: !isStoreOpen,
-                                isOutOfStock: isOutOfStock,
-                                vendorData: vendorData,
-                                onTap: () {
-                                  if (!isStoreOpen) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                            'Ordering is disabled as this store is currently closed.'),
-                                        duration: Duration(seconds: 2),
-                                      ),
-                                    );
-                                    return;
-                                  }
-                                  context.push('/food-details/$title', extra: {
-                                    'vendorId': widget.vendorId,
-                                    'docId': item['id'],
-                                    'sourceCollection': _cachedCollectionName,
-                                  });
-                                },
-                                onFavoriteTap: () {},
-                                onAddTap: () {
-                                  if (!isStoreOpen) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                            'Ordering is disabled as this store is currently closed.'),
-                                        duration: Duration(seconds: 2),
-                                      ),
-                                    );
-                                    return;
-                                  }
-                                  context.push('/food-details/$title', extra: {
-                                    'vendorId': widget.vendorId,
-                                    'docId': item['id'],
-                                    'sourceCollection': _cachedCollectionName,
-                                  });
-                                },
-                              );
-                            },
-                            childCount: itemsToDisplay.length,
-                          ),
-                        ),
-                      )
-                    else ...[
-                      // Mixed items: Separate bulk (1x1 full width) and standard (2x2 grid)
-                      if (itemsToDisplay.any((item) {
-                        final orderType = (item['orderType'] ?? '')
-                            .toString()
-                            .toLowerCase()
-                            .trim();
-                        final cat =
-                            (item['mealCategory'] ?? item['category'] ?? '')
-                                .toString()
-                                .toLowerCase();
-                        return orderType == 'bulk' ||
-                            item['isBulkMeal'] == true ||
-                            cat.contains('bulk') ||
-                            cat.contains('schedule') ||
-                            item['orderStartTime'] != null ||
-                            item['orderStarttime'] != null ||
-                            item['deliveryStartTime'] != null ||
-                            item['deliveryStarttime'] != null;
-                      })) ...[
-                        SliverPadding(
-                          padding: EdgeInsets.fromLTRB(16.w, 24.h, 16.w, 0),
-                          sliver: SliverList(
-                            delegate: SliverChildBuilderDelegate(
-                              (context, idx) {
-                                final bulkItems = itemsToDisplay.where((item) {
-                                  final orderType = (item['orderType'] ?? '')
-                                      .toString()
-                                      .toLowerCase()
-                                      .trim();
-                                  final cat = (item['mealCategory'] ??
-                                          item['category'] ??
-                                          '')
-                                      .toString()
-                                      .toLowerCase();
-                                  return orderType == 'bulk' ||
-                                      item['isBulkMeal'] == true ||
-                                      cat.contains('bulk') ||
-                                      cat.contains('schedule') ||
-                                      item['orderStartTime'] != null ||
-                                      item['orderStarttime'] != null ||
-                                      item['deliveryStartTime'] != null ||
-                                      item['deliveryStarttime'] != null;
-                                }).toList();
-
-                                final item = bulkItems[idx];
-                                final title =
-                                    item['name'] ?? 'Scheduled Order Item';
-                                final photoUrl = item['photoUrl'] ?? '';
-                                final prices = _resolvePrices(item, category);
-                                final price = prices['basePrice'] ?? 0.0;
-                                final promoPrice = prices['promoPrice'];
-
-                                final rawOrderStart = item['orderStartTime'] ??
-                                    item['orderStarttime'];
-                                final rawOrderClose = item['orderEndTime'] ??
-                                    item['orderClosetime'] ??
-                                    item['orderTimeClose'];
-                                final rawDeliveryStart =
-                                    item['deliveryStartTime'] ??
-                                        item['deliveryStarttime'];
-                                final rawDeliveryClose =
-                                    item['deliveryEndTime'] ??
-                                        item['deliveryClosetime'];
-
-                                final orderWindow =
-                                    MealTimeHelper.formatTimeWindow(
-                                  rawOrderStart?.toString(),
-                                  rawOrderClose?.toString(),
-                                );
-                                final deliveryWindow =
-                                    MealTimeHelper.formatTimeWindow(
-                                  rawDeliveryStart?.toString(),
-                                  rawDeliveryClose?.toString(),
-                                );
-                                final rawClosesText =
-                                    (item['orderClosesText'] ?? '')
-                                        .toString()
-                                        .trim();
-                                final orderClosesText = rawClosesText.isNotEmpty
-                                    ? rawClosesText
-                                    : MealTimeHelper.calculateOrderClosesText(
-                                        startTimeStr: rawOrderStart?.toString(),
-                                        closeTimeStr: rawOrderClose?.toString(),
-                                        deliveryStartTimeStr:
-                                            rawDeliveryStart?.toString(),
-                                        deliveryEndTimeStr:
-                                            rawDeliveryClose?.toString(),
-                                        orderWindowStr: orderWindow,
-                                        deliveryWindowStr: deliveryWindow,
-                                      );
-
-                                return Padding(
-                                  padding: EdgeInsets.only(bottom: 16.h),
-                                  child: BulkMealCard(
-                                    width: double.infinity,
-                                    title: title,
-                                    imageUrl: photoUrl,
-                                    price: price,
-                                    promoPrice: promoPrice,
-                                    vendorName: null,
-                                    vendorData: vendorData,
-                                    orderTimeWindow: orderWindow,
-                                    deliveryTimeWindow: deliveryWindow,
-                                    orderClosesText: orderClosesText,
-                                    orderStartTime: rawOrderStart?.toString(),
-                                    orderCloseTime: rawOrderClose?.toString(),
-                                    deliveryStartTime:
-                                        rawDeliveryStart?.toString(),
-                                    deliveryEndTime:
-                                        rawDeliveryClose?.toString(),
-                                    isClosed: !isStoreOpen,
-                                    onTap: () {
-                                      if (!isStoreOpen) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                                'Ordering is disabled as this store is currently closed.'),
-                                            duration: Duration(seconds: 2),
-                                          ),
-                                        );
-                                        return;
-                                      }
-                                      context
-                                          .push('/food-details/$title', extra: {
-                                        'vendorId': widget.vendorId,
-                                        'docId': item['id'],
-                                        'sourceCollection':
-                                            _cachedCollectionName,
-                                      });
-                                    },
-                                    onAddTap: () {
-                                      if (!isStoreOpen) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                                'Ordering is disabled as this store is currently closed.'),
-                                            duration: Duration(seconds: 2),
-                                          ),
-                                        );
-                                        return;
-                                      }
-                                      context
-                                          .push('/food-details/$title', extra: {
-                                        'vendorId': widget.vendorId,
-                                        'docId': item['id'],
-                                        'sourceCollection':
-                                            _cachedCollectionName,
-                                      });
-                                    },
-                                  ),
-                                );
-                              },
-                              childCount: itemsToDisplay.where((item) {
-                                final orderType = (item['orderType'] ?? '')
-                                    .toString()
-                                    .toLowerCase()
-                                    .trim();
-                                final cat = (item['mealCategory'] ??
-                                        item['category'] ??
-                                        '')
-                                    .toString()
-                                    .toLowerCase();
-                                return orderType == 'bulk' ||
-                                    item['isBulkMeal'] == true ||
-                                    cat.contains('bulk') ||
-                                    cat.contains('schedule') ||
-                                    item['orderStartTime'] != null ||
-                                    item['orderStarttime'] != null ||
-                                    item['deliveryStartTime'] != null ||
-                                    item['deliveryStarttime'] != null;
-                              }).length,
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (itemsToDisplay.any((item) {
-                        final orderType = (item['orderType'] ?? '')
-                            .toString()
-                            .toLowerCase()
-                            .trim();
-                        final cat =
-                            (item['mealCategory'] ?? item['category'] ?? '')
-                                .toString()
-                                .toLowerCase();
-                        final isBulk = orderType == 'bulk' ||
-                            item['isBulkMeal'] == true ||
-                            cat.contains('bulk') ||
-                            cat.contains('schedule') ||
-                            item['orderStartTime'] != null ||
-                            item['orderStarttime'] != null ||
-                            item['deliveryStartTime'] != null ||
-                            item['deliveryStarttime'] != null;
-                        return !isBulk;
-                      })) ...[
-                        SliverPadding(
-                          padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 4.h),
-                          sliver: SliverGrid(
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount:
-                                  MediaQuery.of(context).size.width >= 900
-                                      ? 4
-                                      : (MediaQuery.of(context).size.width >=
-                                              600
-                                          ? 3
-                                          : 2),
-                              mainAxisSpacing: 12.h,
-                              crossAxisSpacing: 14.w,
-                              childAspectRatio:
-                                  MediaQuery.of(context).size.width >= 600
-                                      ? 0.90
-                                      : 0.76,
-                            ),
-                            delegate: SliverChildBuilderDelegate(
-                              (context, idx) {
-                                final standardItems =
-                                    itemsToDisplay.where((item) {
-                                  final orderType = (item['orderType'] ?? '')
-                                      .toString()
-                                      .toLowerCase()
-                                      .trim();
-                                  final cat = (item['mealCategory'] ??
-                                          item['category'] ??
-                                          '')
-                                      .toString()
-                                      .toLowerCase();
-                                  final isBulk = orderType == 'bulk' ||
-                                      item['isBulkMeal'] == true ||
-                                      cat.contains('bulk') ||
-                                      cat.contains('schedule') ||
-                                      item['orderStartTime'] != null ||
-                                      item['orderStarttime'] != null ||
-                                      item['deliveryStartTime'] != null ||
-                                      item['deliveryStarttime'] != null;
-                                  return !isBulk;
-                                }).toList();
-
-                                final item = standardItems[idx];
-                                final title = item['name'] ?? 'Product';
-                                final photoUrl = item['photoUrl'] ?? '';
-                                final prices = _resolvePrices(item, category);
-                                final basePrice = prices['basePrice'];
-                                final promoPrice = prices['promoPrice'];
-                                final isPromoItem = promoPrice != null &&
-                                    basePrice != null &&
-                                    basePrice > promoPrice;
-                                final mealCategory = item['mealCategory'] ??
-                                    item['category'] ??
-                                    '';
-                                final inStock = item['inStock'] ?? true;
-                                final quantity = item['quantity'] as num?;
-                                final isOutOfStock = inStock == false ||
-                                    (quantity != null && quantity <= 0);
-
-                                return FoodCardHorizontal(
-                                  width: double.infinity,
-                                  backgroundColor: cardBackgroundColor,
-                                  title: title,
-                                  imageUrl: photoUrl,
-                                  rating:
-                                      (item['rating'] as num?)?.toDouble() ??
-                                          0.0,
-                                  reviewsCount:
-                                      (item['reviewsCount'] as num?)?.toInt() ??
-                                          0,
-                                  distanceKm: distanceKm,
-                                  basePrice: basePrice,
-                                  promoPrice: promoPrice,
-                                  isPromo: isPromoItem,
-                                  categoryName: mealCategory.isNotEmpty
-                                      ? mealCategory
-                                      : category,
-                                  vendorName: null,
-                                  isClosed: !isStoreOpen,
-                                  isOutOfStock: isOutOfStock,
-                                  vendorData: vendorData,
-                                  onTap: () {
-                                    if (!isStoreOpen) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                              'Ordering is disabled as this store is currently closed.'),
-                                          duration: Duration(seconds: 2),
-                                        ),
-                                      );
-                                      return;
-                                    }
-                                    context
-                                        .push('/food-details/$title', extra: {
-                                      'vendorId': widget.vendorId,
-                                      'docId': item['id'],
-                                      'sourceCollection': _cachedCollectionName,
-                                    });
-                                  },
-                                  onFavoriteTap: () {},
-                                  onAddTap: () {
-                                    if (!isStoreOpen) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                              'Ordering is disabled as this store is currently closed.'),
-                                          duration: Duration(seconds: 2),
-                                        ),
-                                      );
-                                      return;
-                                    }
-                                    context
-                                        .push('/food-details/$title', extra: {
-                                      'vendorId': widget.vendorId,
-                                      'docId': item['id'],
-                                      'sourceCollection': _cachedCollectionName,
-                                    });
-                                  },
-                                );
-                              },
-                              childCount: itemsToDisplay.where((item) {
-                                final orderType = (item['orderType'] ?? '')
-                                    .toString()
-                                    .toLowerCase()
-                                    .trim();
-                                final cat = (item['mealCategory'] ??
-                                        item['category'] ??
-                                        '')
-                                    .toString()
-                                    .toLowerCase();
-                                final isBulk = orderType == 'bulk' ||
-                                    item['isBulkMeal'] == true ||
-                                    cat.contains('bulk') ||
-                                    cat.contains('schedule') ||
-                                    item['orderStartTime'] != null ||
-                                    item['orderStarttime'] != null ||
-                                    item['deliveryStartTime'] != null ||
-                                    item['deliveryStarttime'] != null;
-                                return !isBulk;
-                              }).length,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
                   ],
+                  SliverToBoxAdapter(
+                    child: SizedBox(height: 32.h),
+                  ),
                 ],
               );
             },

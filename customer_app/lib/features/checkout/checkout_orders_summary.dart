@@ -106,11 +106,17 @@ class _CheckoutOrdersSummaryScreenState
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(_onTabChanged);
     _loadInitialData();
+  }
+
+  void _onTabChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     _restaurantNoteController.dispose();
     _riderNoteController.dispose();
@@ -2857,7 +2863,7 @@ class _CheckoutOrdersSummaryScreenState
           ),
         ),
         title: Text(
-          'Checkout',
+          _tabController.index == 0 ? 'Order Summary' : 'Checkout',
           style: TextStyle(
             color: purpleColor,
             fontSize: AppTypography.font(AppFontSizes.bodyLarge),
