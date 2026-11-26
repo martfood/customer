@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class VendorStatusHelper {
@@ -96,5 +97,79 @@ class VendorStatusHelper {
     }
 
     return Stream.value(true);
+  }
+
+  /// Streams real-time open status for ALL vendors present across a list of cart/order items.
+  /// Emits true only if EVERY vendor in the cart is open. Emits false if any is closed.
+  static Stream<bool> streamAllVendorsOpenStatus(List<Map<String, dynamic>> items) {
+    if (items.isEmpty) return Stream.value(true);
+
+    // Extract unique vendor identifiers
+    final Set<String> vendorIds = {};
+    final Set<String> vendorNames = {};
+
+    for (final item in items) {
+      final vId = item['vendorId']?.toString().trim();
+      final vName = (item['restaurant'] ?? item['vendorName'])?.toString().trim();
+      if (vId != null && vId.isNotEmpty) {
+        vendorIds.add(vId);
+      } else if (vName != null && vName.isNotEmpty) {
+        vendorNames.add(vName);
+      }
+    }
+
+    if (vendorIds.isEmpty && vendorNames.isEmpty) {
+      return Stream.value(true);
+    }
+
+    final streams = <Stream<bool>>[];
+    for (final vId in vendorIds) {
+      streams.add(streamVendorOpenStatus(vendorId: vId));
+    }
+    for (final vName in vendorNames) {
+      streams.add(streamVendorOpenStatus(vendorName: vName));
+    }
+
+    if (streams.length == 1) {
+      return streams.first;
+    }
+
+    // Combine multiple vendor streams
+    late StreamController<bool> controller;
+    final List<StreamSubscription> subscriptions = [];
+    final Map<int, bool> statusMap = {};
+
+    controller = StreamController<bool>.broadcast(
+      onListen: () {
+        for (int i = 0; i < streams.length; i++) {
+          final index = i;
+          statusMap[index] = true; // Initial assumption
+          final sub = streams[index].listen(
+            (isOpen) {
+              statusMap[index] = isOpen;
+              final allOpen = statusMap.values.every((v) => v == true);
+              if (!controller.isClosed) {
+                controller.add(allOpen);
+              }
+            },
+            onError: (err) {
+              if (!controller.isClosed) {
+                controller.addError(err);
+              }
+            },
+          );
+          subscriptions.add(sub);
+        }
+      },
+      onCancel: () {
+        for (final sub in subscriptions) {
+          sub.cancel();
+        }
+        subscriptions.clear();
+        statusMap.clear();
+      },
+    );
+
+    return controller.stream;
   }
 }

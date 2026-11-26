@@ -481,16 +481,7 @@ class _MyCartScreenState extends State<MyCartScreen> {
               ),
               if (hasMultipleItems)
                 StreamBuilder<bool>(
-                  stream: VendorStatusHelper.streamVendorOpenStatus(
-                    vendorId: cartItems
-                        .firstWhere((it) => it['vendorId'] != null,
-                            orElse: () => {})['vendorId']
-                        ?.toString(),
-                    vendorName: cartItems
-                        .firstWhere((it) => it['restaurant'] != null,
-                            orElse: () => {})['restaurant']
-                        ?.toString(),
-                  ),
+                  stream: VendorStatusHelper.streamAllVendorsOpenStatus(cartItems),
                   initialData: true,
                   builder: (context, openSnap) {
                     final isAllOpen = openSnap.data ?? true;

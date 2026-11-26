@@ -20,6 +20,7 @@ import 'package:http/http.dart' as http;
 import '../../core/services/notification_service.dart';
 import '../../core/services/order_completion_service.dart';
 import '../../core/services/price_helper.dart';
+import '../../core/utils/vendor_status_helper.dart';
 import '../wallet/paystack_service.dart';
 import 'add_card_bottom_sheet.dart';
 import '../../core/utils/custom_snackbar.dart';
@@ -94,6 +95,7 @@ class _CheckoutOrdersSummaryScreenState
   List<Map<String, dynamic>> _activeCheckoutItems = [];
   String? _vendorId;
   String? _restaurantType;
+  StreamSubscription<QuerySnapshot>? _cartSubscription;
 
   String _restaurantNote = '';
   final TextEditingController _restaurantNoteController =
@@ -116,6 +118,7 @@ class _CheckoutOrdersSummaryScreenState
 
   @override
   void dispose() {
+    _cartSubscription?.cancel();
     _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     _restaurantNoteController.dispose();
@@ -174,6 +177,7 @@ class _CheckoutOrdersSummaryScreenState
           _activeCheckoutItems.first['restaurant']?.toString() ?? 'MartFood';
     } else {
       await _loadWholeCartItems();
+      _listenToCartChanges(user.uid);
     }
 
     await _resolveVendorDetails();
@@ -348,6 +352,43 @@ class _CheckoutOrdersSummaryScreenState
     } catch (e) {
       debugPrint('Error loading whole cart items: $e');
     }
+  }
+
+  void _listenToCartChanges(String userId) {
+    _cartSubscription?.cancel();
+    _cartSubscription = _firestore
+        .collection('customers')
+        .doc(userId)
+        .collection('cart')
+        .orderBy('addedAt', descending: true)
+        .snapshots()
+        .listen((cartSnap) {
+      if (!mounted) return;
+      final newItems = cartSnap.docs.map((doc) {
+        final data = doc.data();
+        data['id'] = doc.id;
+        return data;
+      }).toList();
+
+      setState(() {
+        _activeCheckoutItems = newItems;
+        if (_activeCheckoutItems.isNotEmpty) {
+          final firstVendor =
+              _activeCheckoutItems.first['vendorId']?.toString();
+          if (firstVendor != null && firstVendor.isNotEmpty) {
+            _vendorId = firstVendor;
+          }
+          final firstRest =
+              _activeCheckoutItems.first['restaurant']?.toString();
+          if (firstRest != null && firstRest.isNotEmpty) {
+            _restaurantName = firstRest;
+          }
+        }
+      });
+      _recalculateDeliveryFee();
+    }, onError: (e) {
+      debugPrint('Error listening to cart changes in checkout: $e');
+    });
   }
 
   Future<void> _navigateToVendorScreen(
@@ -1102,6 +1143,52 @@ class _CheckoutOrdersSummaryScreenState
           final reason = cData['suspensionReason'] ?? 'Policy Violation';
           throw Exception(
               'Your account is currently suspended ($reason). Please contact support@martfood.com to appeal.');
+        }
+      }
+
+      // ── Pre-order Store Open & Status Validation across ALL items ───────
+      for (final checkoutItem in _activeCheckoutItems) {
+        final itemVendorId = checkoutItem['vendorId']?.toString();
+        final itemVendorName =
+            (checkoutItem['restaurant'] ?? checkoutItem['vendorName'])
+                ?.toString();
+        final itemTitle = checkoutItem['title']?.toString() ?? 'Item';
+
+        Map<String, dynamic>? vData;
+        if (itemVendorId != null && itemVendorId.isNotEmpty) {
+          final vSnap =
+              await _firestore.collection('vendors').doc(itemVendorId).get();
+          if (vSnap.exists) {
+            vData = vSnap.data();
+          }
+        }
+        if (vData == null &&
+            itemVendorName != null &&
+            itemVendorName.isNotEmpty) {
+          final vSnap = await _firestore
+              .collection('vendors')
+              .where('businessName', isEqualTo: itemVendorName)
+              .limit(1)
+              .get();
+          if (vSnap.docs.isNotEmpty) {
+            vData = vSnap.docs.first.data();
+          }
+        }
+
+        if (vData != null) {
+          final isRestricted = vData['isRestricted'] == true;
+          final isBanned = vData['isBanned'] == true;
+          final isSuspended = vData['status'] == 'suspended';
+          final businessName =
+              vData['businessName'] ?? itemVendorName ?? 'Vendor';
+          if (isRestricted || isBanned || isSuspended) {
+            throw Exception(
+                '$businessName is currently suspended and unable to accept new orders. Please remove "$itemTitle" to proceed.');
+          }
+          if (!VendorStatusHelper.isStoreOpen(vData)) {
+            throw Exception(
+                '$businessName is currently closed and not accepting orders. Please remove "$itemTitle" to proceed.');
+          }
         }
       }
 
@@ -2797,8 +2884,53 @@ class _CheckoutOrdersSummaryScreenState
 
   void _deletePackItem(int index) {
     if (index >= 0 && index < _activeCheckoutItems.length) {
+      final item = _activeCheckoutItems[index];
+      final docId = item['id']?.toString();
+      final user = _auth.currentUser;
+
       setState(() {
         _activeCheckoutItems.removeAt(index);
+      });
+      _recalculateDeliveryFee();
+
+      if (user != null && docId != null && docId.isNotEmpty) {
+        _firestore
+            .collection('customers')
+            .doc(user.uid)
+            .collection('cart')
+            .doc(docId)
+            .delete()
+            .catchError((e) {
+          debugPrint('Error deleting item from cart: $e');
+        });
+      }
+    }
+  }
+
+  void _updateCartItemQuantity(int index, int newQty) {
+    if (index < 0 || index >= _activeCheckoutItems.length) return;
+    final item = _activeCheckoutItems[index];
+    final docId = item['id']?.toString();
+    final user = _auth.currentUser;
+
+    if (newQty <= 0) {
+      _deletePackItem(index);
+      return;
+    }
+
+    setState(() {
+      item['quantity'] = newQty;
+    });
+    _recalculateDeliveryFee();
+
+    if (user != null && docId != null && docId.isNotEmpty) {
+      _firestore
+          .collection('customers')
+          .doc(user.uid)
+          .collection('cart')
+          .doc(docId)
+          .update({'quantity': newQty}).catchError((e) {
+        debugPrint('Error updating item quantity in cart: $e');
       });
     }
   }
@@ -3204,16 +3336,8 @@ class _CheckoutOrdersSummaryScreenState
                                 Row(
                                   children: [
                                     GestureDetector(
-                                      onTap: () {
-                                        setState(() {
-                                          if (qty > 1) {
-                                            item['quantity'] = qty - 1;
-                                          } else {
-                                            _activeCheckoutItems
-                                                .removeAt(index);
-                                          }
-                                        });
-                                      },
+                                      onTap: () => _updateCartItemQuantity(
+                                          index, qty - 1),
                                       child: Container(
                                         width: 28.w,
                                         height: 28.w,
@@ -3244,11 +3368,8 @@ class _CheckoutOrdersSummaryScreenState
                                       ),
                                     ),
                                     GestureDetector(
-                                      onTap: () {
-                                        setState(() {
-                                          item['quantity'] = qty + 1;
-                                        });
-                                      },
+                                      onTap: () => _updateCartItemQuantity(
+                                          index, qty + 1),
                                       child: Container(
                                         width: 28.w,
                                         height: 28.w,
@@ -3300,8 +3421,7 @@ class _CheckoutOrdersSummaryScreenState
                                       width: 1,
                                     ),
                                     shape: RoundedRectangleBorder(
-                                      borderRadius:
-                                          BorderRadius.circular(18.r),
+                                      borderRadius: BorderRadius.circular(18.r),
                                     ),
                                     padding:
                                         EdgeInsets.symmetric(vertical: 14.h),
