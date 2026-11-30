@@ -40,6 +40,8 @@ import 'features/tracking/rate_rider_screen.dart';
 import 'features/search/search_screen.dart';
 import 'features/home/discount_guaranteed_screen.dart';
 import 'features/home/schedule_meal_screen.dart';
+import 'features/home/bulk_meals_discovery_screen.dart';
+import 'features/home/bulk_meal_details_screen.dart';
 
 import 'features/wallet/top_up_screen.dart';
 import 'features/wallet/top_up_payment_method_screen.dart';
@@ -371,7 +373,14 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/special_offers',
-      builder: (context, state) => const SpecialOfferScreen(),
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        return SpecialOfferScreen(
+          selectedPromoId: extra?['selectedPromoId']?.toString(),
+          vendorId: extra?['vendorId']?.toString(),
+          restaurantType: extra?['restaurantType']?.toString(),
+        );
+      },
     ),
     GoRoute(
       path: '/create-pin',
@@ -440,7 +449,11 @@ final appRouter = GoRouter(
         final checkoutItems = extra?['checkoutItems'] != null
             ? List<Map<String, dynamic>>.from(extra!['checkoutItems'])
             : null;
-        return CheckoutOrdersSummaryScreen(checkoutItems: checkoutItems);
+        final isBulkMode = extra?['isBulkMode'] == true;
+        return CheckoutOrdersSummaryScreen(
+          checkoutItems: checkoutItems,
+          isBulkMode: isBulkMode,
+        );
       },
     ),
     GoRoute(
@@ -456,7 +469,14 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/checkout/discounts',
-      builder: (context, state) => const SpecialOfferScreen(),
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        return SpecialOfferScreen(
+          selectedPromoId: extra?['selectedPromoId']?.toString(),
+          vendorId: extra?['vendorId']?.toString(),
+          restaurantType: extra?['restaurantType']?.toString(),
+        );
+      },
     ),
     GoRoute(
       path: '/wallet/top-up',
@@ -536,6 +556,23 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/schedule-meal',
       builder: (context, state) => const ScheduleMealScreen(),
+    ),
+    GoRoute(
+      path: '/bulk-meals',
+      builder: (context, state) => const BulkMealsDiscoveryScreen(),
+    ),
+    GoRoute(
+      path: '/bulk-meal-details/:postId',
+      builder: (context, state) {
+        final extra = state.extra as Map<String, dynamic>?;
+        final postId = state.pathParameters['postId'] ??
+            extra?['postId']?.toString() ??
+            '';
+        return BulkMealDetailsScreen(
+          postId: postId,
+          vendorId: extra?['vendorId']?.toString(),
+        );
+      },
     ),
     GoRoute(
       path: '/profile/customer-service',

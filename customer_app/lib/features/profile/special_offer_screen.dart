@@ -9,11 +9,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 class SpecialOfferScreen extends StatefulWidget {
   final String? vendorId;
   final String? restaurantType;
+  final String? selectedPromoId;
 
   const SpecialOfferScreen({
     super.key,
     this.vendorId,
     this.restaurantType,
+    this.selectedPromoId,
   });
 
   @override
@@ -22,6 +24,7 @@ class SpecialOfferScreen extends StatefulWidget {
 
 class _SpecialOfferScreenState extends State<SpecialOfferScreen> {
   int _selectedIndex = 0;
+  bool _hasInitializedSelection = false;
   late final Stream<QuerySnapshot> _promosStream;
   final Map<String, Future<Map<String, int>>> _usagesCache = {};
   bool _isValidating = false;
@@ -191,6 +194,17 @@ class _SpecialOfferScreenState extends State<SpecialOfferScreen> {
                 ),
               ),
             );
+          }
+
+          if (!_hasInitializedSelection) {
+            if (widget.selectedPromoId != null) {
+              final idx =
+                  promos.indexWhere((p) => p['id'] == widget.selectedPromoId);
+              if (idx >= 0) {
+                _selectedIndex = idx;
+              }
+            }
+            _hasInitializedSelection = true;
           }
 
           if (_selectedIndex >= promos.length) {

@@ -1704,6 +1704,64 @@ class _OrdersScreenState extends State<OrdersScreen>
                             ),
                           ],
                         ),
+                        if (orderData['orderCategory'] == 'bulk_meal') ...[
+                          SizedBox(height: 6.h),
+                          Builder(
+                            builder: (context) {
+                              final bulkSchedule = orderData['bulkSchedule']
+                                  as Map<String, dynamic>?;
+                              final dateStr = (bulkSchedule?[
+                                          'deliveryDateLabel'] ??
+                                      bulkSchedule?['deliveryDate'] ??
+                                      '')
+                                  .toString();
+                              final windowStr =
+                                  (bulkSchedule?['deliveryWindowLabel'] ?? '')
+                                      .toString();
+                              return Wrap(
+                                spacing: 6.w,
+                                runSpacing: 4.h,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Container(
+                                    padding: EdgeInsets.symmetric(
+                                        horizontal: 8.w, vertical: 3.h),
+                                    decoration: BoxDecoration(
+                                      color: purpleColor.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(20.r),
+                                      border: Border.all(
+                                        color: purpleColor.withValues(alpha: 0.3),
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'Bulk Meal',
+                                      style: TextStyle(
+                                        fontSize: AppTypography.font(
+                                            AppFontSizes.caption),
+                                        fontWeight: FontWeight.w700,
+                                        color: purpleColor,
+                                      ),
+                                    ),
+                                  ),
+                                  if (dateStr.isNotEmpty || windowStr.isNotEmpty)
+                                    Text(
+                                      [
+                                        if (dateStr.isNotEmpty) dateStr,
+                                        if (windowStr.isNotEmpty) windowStr,
+                                      ].join(' · '),
+                                      style: TextStyle(
+                                        fontSize: AppTypography.font(
+                                            AppFontSizes.caption),
+                                        fontWeight: FontWeight.w600,
+                                        color: mutedTextColor,
+                                      ),
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
                         if (isCancelledOrder &&
                             cancellationReason.isNotEmpty) ...[
                           SizedBox(height: 6.h),

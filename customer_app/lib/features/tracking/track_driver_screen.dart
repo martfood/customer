@@ -341,6 +341,9 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                 final deliveryPin = (order['deliveryPin'] ?? '----').toString();
                 final pinDigits = deliveryPin.padLeft(4, '0').split('');
                 final etaText = _formatEstimatedTime(order['createdAt']);
+                final isBulkMealOrder = order['orderCategory'] == 'bulk_meal';
+                final bulkSchedule =
+                    order['bulkSchedule'] as Map<String, dynamic>?;
 
                 final riderName = (order['riderName'] ?? '').toString();
                 final riderPhotoUrl = (order['riderPhotoUrl'] ?? '').toString();
@@ -650,23 +653,92 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                                   ),
                                 ),
                               ] else ...[
-                                // ── Estimated Arrival Time ────────────────────
-                                Text(
-                                  'Estimated Arrival Time',
-                                  style: TextStyle(
-                                    fontSize: AppTypography.font(16),
-                                    fontWeight: FontWeight.bold,
-                                    color: primaryTextColor,
+                                // ── Scheduled Delivery (Bulk Meal) or ETA ─────
+                                if (isBulkMealOrder) ...[
+                                  Row(
+                                    children: [
+                                      Text(
+                                        'Scheduled Delivery',
+                                        style: TextStyle(
+                                          fontSize: AppTypography.font(
+                                              AppFontSizes.titleSmall),
+                                          fontWeight: FontWeight.bold,
+                                          color: primaryTextColor,
+                                        ),
+                                      ),
+                                      SizedBox(width: 8.w),
+                                      Container(
+                                        padding: EdgeInsets.symmetric(
+                                            horizontal: 8.w, vertical: 3.h),
+                                        decoration: BoxDecoration(
+                                          color: purpleColor
+                                              .withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(20.r),
+                                          border: Border.all(
+                                            color: purpleColor
+                                                .withValues(alpha: 0.3),
+                                            width: 1,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Bulk Meal',
+                                          style: TextStyle(
+                                            fontSize: AppTypography.font(
+                                                AppFontSizes.caption),
+                                            fontWeight: FontWeight.w700,
+                                            color: purpleColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                SizedBox(height: 4.h),
-                                Text(
-                                  etaText,
-                                  style: TextStyle(
-                                    fontSize: AppTypography.font(13),
-                                    color: mutedTextColor,
+                                  SizedBox(height: 4.h),
+                                  Text(
+                                    [
+                                      if ((bulkSchedule?['deliveryDateLabel'] ??
+                                              bulkSchedule?['deliveryDate'] ??
+                                              '')
+                                          .toString()
+                                          .isNotEmpty)
+                                        (bulkSchedule?['deliveryDateLabel'] ??
+                                                bulkSchedule?['deliveryDate'])
+                                            .toString(),
+                                      if ((bulkSchedule?[
+                                                  'deliveryWindowLabel'] ??
+                                              '')
+                                          .toString()
+                                          .isNotEmpty)
+                                        bulkSchedule!['deliveryWindowLabel']
+                                            .toString(),
+                                    ].join(' · '),
+                                    style: TextStyle(
+                                      fontSize: AppTypography.font(
+                                          AppFontSizes.bodySmall),
+                                      color: mutedTextColor,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
-                                ),
+                                ] else ...[
+                                  Text(
+                                    'Estimated Arrival Time',
+                                    style: TextStyle(
+                                      fontSize: AppTypography.font(
+                                          AppFontSizes.titleSmall),
+                                      fontWeight: FontWeight.bold,
+                                      color: primaryTextColor,
+                                    ),
+                                  ),
+                                  SizedBox(height: 4.h),
+                                  Text(
+                                    etaText,
+                                    style: TextStyle(
+                                      fontSize: AppTypography.font(
+                                          AppFontSizes.bodySmall),
+                                      color: mutedTextColor,
+                                    ),
+                                  ),
+                                ],
                                 SectionDivider(
                                   margin: EdgeInsets.only(
                                       left: -20.w,

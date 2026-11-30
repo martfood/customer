@@ -21,6 +21,7 @@ class MyCartScreen extends StatefulWidget {
 class _MyCartScreenState extends State<MyCartScreen> {
   final _auth = FirebaseAuth.instance;
   final _firestore = FirebaseFirestore.instance;
+  int _selectedTab = 0; // 0 = Regular, 1 = Bulk Meals
 
   Future<void> _updateQuantity(String docId, int newQuantity) async {
     final user = _auth.currentUser;
@@ -41,6 +42,30 @@ class _MyCartScreenState extends State<MyCartScreen> {
           .collection('customers')
           .doc(user.uid)
           .collection('cart')
+          .doc(docId)
+          .delete();
+    }
+  }
+
+  Future<void> _updateBulkQuantity(String docId, int newQuantity) async {
+    final user = _auth.currentUser;
+    if (user != null) {
+      await _firestore
+          .collection('customers')
+          .doc(user.uid)
+          .collection('bulkCart')
+          .doc(docId)
+          .update({'quantity': newQuantity});
+    }
+  }
+
+  Future<void> _removeBulkItem(String docId) async {
+    final user = _auth.currentUser;
+    if (user != null) {
+      await _firestore
+          .collection('customers')
+          .doc(user.uid)
+          .collection('bulkCart')
           .doc(docId)
           .delete();
     }
@@ -344,7 +369,579 @@ class _MyCartScreenState extends State<MyCartScreen> {
             .orderBy('addedAt', descending: true)
             .snapshots(),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          return StreamBuilder<QuerySnapshot>(
+            stream: _firestore
+                .collection('customers')
+                .doc(user.uid)
+                .collection('bulkCart')
+                .snapshots(),
+            builder: (context, bulkSnapshot) {
+              final regularCount = (snapshot.data?.docs ?? []).fold<int>(
+                0,
+                (acc, d) =>
+                    acc +
+                    (((d.data() as Map<String, dynamic>)['quantity'] ?? 1)
+                            as num)
+                        .toInt(),
+              );
+              final bulkCount = (bulkSnapshot.data?.docs ?? []).fold<int>(
+                0,
+                (acc, d) =>
+                    acc +
+                    (((d.data() as Map<String, dynamic>)['quantity'] ?? 1)
+                            as num)
+                        .toInt(),
+              );
+
+              return Column(
+                children: [
+                  _buildSegmentedCartToggle(
+                    isDark: isDark,
+                    surfaceColor: surfaceColor,
+                    borderColor: borderColor,
+                    purpleColor: purpleColor,
+                    primaryTextColor: primaryTextColor,
+                    regularCount: regularCount,
+                    bulkCount: bulkCount,
+                  ),
+                  Expanded(
+                    child: _selectedTab == 1
+                        ? _buildBulkMealsTab(
+                            context: context,
+                            bulkSnapshot: bulkSnapshot,
+                            isDark: isDark,
+                            surfaceColor: surfaceColor,
+                            borderColor: borderColor,
+                            purpleColor: purpleColor,
+                            primaryTextColor: primaryTextColor,
+                          )
+                        : _buildRegularCartContent(
+                            context: context,
+                            snapshot: snapshot,
+                            isDark: isDark,
+                            surfaceColor: surfaceColor,
+                            borderColor: borderColor,
+                            purpleColor: purpleColor,
+                            primaryTextColor: primaryTextColor,
+                          ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSegmentedCartToggle({
+    required bool isDark,
+    required Color surfaceColor,
+    required Color borderColor,
+    required Color purpleColor,
+    required Color primaryTextColor,
+    required int regularCount,
+    required int bulkCount,
+  }) {
+    final mutedColor = AppTheme.mutedTextColorFor(isDark);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20.w, 4.h, 20.w, 8.h),
+      child: Container(
+        padding: EdgeInsets.all(4.w),
+        decoration: BoxDecoration(
+          color: surfaceColor,
+          borderRadius: BorderRadius.circular(14.r),
+          border: Border.all(color: borderColor, width: 1),
+          boxShadow: null,
+        ),
+        child: Row(
+          children: [
+            _buildSegmentButton(
+              label: 'Regular',
+              count: regularCount,
+              isSelected: _selectedTab == 0,
+              purpleColor: purpleColor,
+              primaryTextColor: primaryTextColor,
+              mutedColor: mutedColor,
+              onTap: () => setState(() => _selectedTab = 0),
+            ),
+            SizedBox(width: 4.w),
+            _buildSegmentButton(
+              label: 'Bulk Meals',
+              count: bulkCount,
+              isSelected: _selectedTab == 1,
+              purpleColor: purpleColor,
+              primaryTextColor: primaryTextColor,
+              mutedColor: mutedColor,
+              onTap: () => setState(() => _selectedTab = 1),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSegmentButton({
+    required String label,
+    required int count,
+    required bool isSelected,
+    required Color purpleColor,
+    required Color primaryTextColor,
+    required Color mutedColor,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10.r),
+        child: Container(
+          padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 8.w),
+          decoration: BoxDecoration(
+            color: isSelected ? purpleColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(10.r),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: AppTypography.font(AppFontSizes.bodySmall),
+                  fontWeight: FontWeight.w700,
+                  color: isSelected ? Colors.white : primaryTextColor,
+                ),
+              ),
+              if (count > 0) ...[
+                SizedBox(width: 6.w),
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 2.h),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : purpleColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      fontSize: AppTypography.font(AppFontSizes.caption),
+                      fontWeight: FontWeight.w800,
+                      color: isSelected ? Colors.white : purpleColor,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _formatBulkNaira(double value) {
+    final int whole = value.round();
+    final str = whole.toString().replaceAllMapped(
+          RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+          (m) => '${m[1]},',
+        );
+    return '₦$str';
+  }
+
+  Widget _buildBulkMealsTab({
+    required BuildContext context,
+    required AsyncSnapshot<QuerySnapshot> bulkSnapshot,
+    required bool isDark,
+    required Color surfaceColor,
+    required Color borderColor,
+    required Color purpleColor,
+    required Color primaryTextColor,
+  }) {
+    if (bulkSnapshot.connectionState == ConnectionState.waiting &&
+        !bulkSnapshot.hasData) {
+      return Center(child: CircularProgressIndicator(color: purpleColor));
+    }
+
+    final docs = bulkSnapshot.data?.docs ?? [];
+    if (docs.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24.w),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 72.w,
+                height: 72.w,
+                decoration: BoxDecoration(
+                  color: purpleColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(24.r),
+                ),
+                child: Icon(
+                  LucideIcons.package,
+                  size: 32.sp,
+                  color: purpleColor,
+                ),
+              ),
+              SizedBox(height: 20.h),
+              Text(
+                'Your bulk cart is empty',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: AppTypography.font(AppFontSizes.headlineSmall),
+                  fontWeight: FontWeight.w800,
+                  color: primaryTextColor,
+                ),
+              ),
+              SizedBox(height: 8.h),
+              Text(
+                'Order pots, trays & liters in bulk for scheduled delivery.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: AppTypography.font(AppFontSizes.bodyMedium),
+                  color: AppTheme.mutedTextColorFor(isDark),
+                  fontWeight: FontWeight.w500,
+                  height: 1.45,
+                ),
+              ),
+              SizedBox(height: 24.h),
+              ElevatedButton(
+                onPressed: () => context.push('/bulk-meals'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: purpleColor,
+                  foregroundColor: Colors.white,
+                  padding:
+                      EdgeInsets.symmetric(horizontal: 28.w, vertical: 16.h),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18.r),
+                  ),
+                  elevation: 0,
+                ),
+                child: Text(
+                  'Explore Bulk Meals',
+                  style: TextStyle(
+                    fontSize: AppTypography.font(AppFontSizes.bodyMedium),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final bulkItems = docs.map((doc) {
+      final data = doc.data() as Map<String, dynamic>;
+      data['id'] = doc.id;
+      return data;
+    }).toList();
+
+    final double subtotal = bulkItems.fold<double>(
+      0.0,
+      (acc, item) =>
+          acc +
+          ((item['price'] ?? 0.0) as num).toDouble() *
+              ((item['quantity'] ?? 1) as num).toInt(),
+    );
+    final int totalQuantity = bulkItems.fold<int>(
+      0,
+      (acc, item) => acc + ((item['quantity'] ?? 1) as num).toInt(),
+    );
+    final mutedTextColor = AppTheme.mutedTextColorFor(isDark);
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 24.h),
+            children: [
+              ...bulkItems.map((item) {
+                final docId = item['id'].toString();
+                final title = (item['title'] ?? 'Bulk Meal').toString();
+                final restaurant =
+                    (item['restaurant'] ?? item['vendorName'] ?? 'Kitchen')
+                        .toString();
+                final optionLabel = (item['optionLabel'] ?? '').toString();
+                final unit = (item['unit'] ?? '').toString();
+                final imageUrl = (item['imageUrl'] ?? '').toString();
+                final double unitPrice =
+                    ((item['price'] ?? 0.0) as num).toDouble();
+                final int qty = ((item['quantity'] ?? 1) as num).toInt();
+                final double lineTotal = unitPrice * qty;
+
+                return Container(
+                  margin: EdgeInsets.only(bottom: 12.h),
+                  padding: EdgeInsets.all(12.w),
+                  decoration: BoxDecoration(
+                    color: surfaceColor,
+                    borderRadius: BorderRadius.circular(16.r),
+                    border: Border.all(color: borderColor, width: 1),
+                    boxShadow: null,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12.r),
+                        child: CachedNetworkImage(
+                          imageUrl: imageUrl,
+                          width: 68.w,
+                          height: 68.w,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => Container(
+                            width: 68.w,
+                            height: 68.w,
+                            color: isDark
+                                ? AppTheme.darkBorder
+                                : AppTheme.lightInputFill,
+                          ),
+                          errorWidget: (_, __, ___) => Container(
+                            width: 68.w,
+                            height: 68.w,
+                            color: purpleColor.withValues(alpha: 0.12),
+                            child:
+                                Icon(LucideIcons.package, color: purpleColor),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 12.w),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    title,
+                                    style: TextStyle(
+                                      fontSize: AppTypography.font(
+                                          AppFontSizes.titleSmall),
+                                      fontWeight: FontWeight.w700,
+                                      color: primaryTextColor,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                IconButton(
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(),
+                                  icon: Icon(
+                                    LucideIcons.trash2,
+                                    size: 16.sp,
+                                    color: mutedTextColor,
+                                  ),
+                                  onPressed: () async {
+                                    final confirm =
+                                        await _showDeleteConfirmationBottomSheet(
+                                            context, title);
+                                    if (confirm == true) {
+                                      await _removeBulkItem(docId);
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                            SizedBox(height: 2.h),
+                            Text(
+                              restaurant,
+                              style: TextStyle(
+                                fontSize:
+                                    AppTypography.font(AppFontSizes.caption),
+                                color: mutedTextColor,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (optionLabel.isNotEmpty || unit.isNotEmpty) ...[
+                              SizedBox(height: 4.h),
+                              Container(
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: 8.w, vertical: 3.h),
+                                decoration: BoxDecoration(
+                                  color: purpleColor.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(8.r),
+                                ),
+                                child: Text(
+                                  [
+                                    if (optionLabel.isNotEmpty) optionLabel,
+                                    if (unit.isNotEmpty) unit,
+                                  ].join(' · '),
+                                  style: TextStyle(
+                                    fontSize: AppTypography.font(
+                                        AppFontSizes.caption),
+                                    color: purpleColor,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            SizedBox(height: 8.h),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  _formatBulkNaira(lineTotal),
+                                  style: TextStyle(
+                                    fontSize: AppTypography.font(
+                                        AppFontSizes.titleSmall),
+                                    fontWeight: FontWeight.w800,
+                                    color: primaryTextColor,
+                                  ),
+                                ),
+                                Row(
+                                  children: [
+                                    InkWell(
+                                      onTap: () async {
+                                        if (qty <= 1) {
+                                          final confirm =
+                                              await _showDeleteConfirmationBottomSheet(
+                                                  context, title);
+                                          if (confirm == true) {
+                                            await _removeBulkItem(docId);
+                                          }
+                                        } else {
+                                          await _updateBulkQuantity(
+                                              docId, qty - 1);
+                                        }
+                                      },
+                                      borderRadius: BorderRadius.circular(8.r),
+                                      child: Container(
+                                        width: 28.w,
+                                        height: 28.w,
+                                        decoration: BoxDecoration(
+                                          borderRadius:
+                                              BorderRadius.circular(8.r),
+                                          border: Border.all(
+                                              color: borderColor, width: 1),
+                                        ),
+                                        child: Icon(
+                                          LucideIcons.minus,
+                                          size: 14.sp,
+                                          color: primaryTextColor,
+                                        ),
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: EdgeInsets.symmetric(
+                                          horizontal: 10.w),
+                                      child: Text(
+                                        '$qty',
+                                        style: TextStyle(
+                                          fontSize: AppTypography.font(
+                                              AppFontSizes.bodySmall),
+                                          fontWeight: FontWeight.w700,
+                                          color: primaryTextColor,
+                                        ),
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: () =>
+                                          _updateBulkQuantity(docId, qty + 1),
+                                      borderRadius: BorderRadius.circular(8.r),
+                                      child: Container(
+                                        width: 28.w,
+                                        height: 28.w,
+                                        decoration: BoxDecoration(
+                                          color: purpleColor,
+                                          borderRadius:
+                                              BorderRadius.circular(8.r),
+                                        ),
+                                        child: Icon(
+                                          LucideIcons.plus,
+                                          size: 14.sp,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              SizedBox(height: 6.h),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/bulk-meals'),
+                icon: Icon(LucideIcons.plus, size: 16.sp, color: purpleColor),
+                label: Text(
+                  'Add more items',
+                  style: TextStyle(
+                    fontSize: AppTypography.font(AppFontSizes.bodySmall),
+                    fontWeight: FontWeight.w700,
+                    color: purpleColor,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  elevation: 0,
+                  padding: EdgeInsets.symmetric(vertical: 14.h),
+                  side: BorderSide(color: borderColor, width: 1),
+                  backgroundColor: surfaceColor,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14.r),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Container(
+          padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 20.h),
+          decoration: BoxDecoration(
+            color: surfaceColor,
+            border: Border(top: BorderSide(color: borderColor, width: 1)),
+            boxShadow: null,
+          ),
+          child: SafeArea(
+            top: false,
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () =>
+                    context.push('/checkout', extra: {'isBulkMode': true}),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: purpleColor,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(28.r),
+                  ),
+                  padding: EdgeInsets.symmetric(vertical: 16.h),
+                  elevation: 0,
+                ),
+                child: Text(
+                  'Proceed to Checkout ($totalQuantity) · ${_formatBulkNaira(subtotal)}',
+                  style: TextStyle(
+                    fontSize: AppTypography.font(AppFontSizes.titleSmall),
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRegularCartContent({
+    required BuildContext context,
+    required AsyncSnapshot<QuerySnapshot> snapshot,
+    required bool isDark,
+    required Color surfaceColor,
+    required Color borderColor,
+    required Color purpleColor,
+    required Color primaryTextColor,
+  }) {
+    if (snapshot.connectionState == ConnectionState.waiting) {
             return Center(child: CircularProgressIndicator(color: purpleColor));
           }
 
@@ -555,9 +1152,6 @@ class _MyCartScreenState extends State<MyCartScreen> {
                 ),
             ],
           );
-        },
-      ),
-    );
   }
 
   Widget _buildCartItem(

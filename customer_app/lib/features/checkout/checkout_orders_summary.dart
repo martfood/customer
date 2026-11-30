@@ -7,7 +7,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:uuid/uuid.dart';
@@ -20,7 +19,9 @@ import 'package:http/http.dart' as http;
 import '../../core/services/notification_service.dart';
 import '../../core/services/order_completion_service.dart';
 import '../../core/services/price_helper.dart';
+import '../../core/services/route_distance_service.dart';
 import '../../core/utils/vendor_status_helper.dart';
+import '../../core/utils/bulk_schedule_helper.dart';
 import '../wallet/paystack_service.dart';
 import 'add_card_bottom_sheet.dart';
 import '../../core/utils/custom_snackbar.dart';
@@ -46,10 +47,12 @@ class CoverageCheckResult {
 
 class CheckoutOrdersSummaryScreen extends StatefulWidget {
   final List<Map<String, dynamic>>? checkoutItems;
+  final bool isBulkMode;
 
   const CheckoutOrdersSummaryScreen({
     super.key,
     this.checkoutItems,
+    this.isBulkMode = false,
   });
 
   @override
@@ -90,7 +93,12 @@ class _CheckoutOrdersSummaryScreenState
   String _restaurantName = 'MartFood';
   String _restaurantAddress = '';
   String _vendorAvatarUrl = '';
+  Map<String, dynamic>? _vendorData;
+  BulkScheduleResult? _bulkSchedule;
+  BulkDeliveryDate? _selectedBulkDate;
+  BulkTimeWindow? _selectedBulkWindow;
   bool _isLoading = true;
+  bool _isRedirectingHome = false;
 
   List<Map<String, dynamic>> _activeCheckoutItems = [];
   String? _vendorId;
@@ -331,12 +339,18 @@ class _CheckoutOrdersSummaryScreenState
     if (user == null) return;
 
     try {
-      final cartSnap = await _firestore
-          .collection('customers')
-          .doc(user.uid)
-          .collection('cart')
-          .orderBy('addedAt', descending: true)
-          .get();
+      final collectionName = widget.isBulkMode ? 'bulkCart' : 'cart';
+      final Query<Map<String, dynamic>> query = widget.isBulkMode
+          ? _firestore
+              .collection('customers')
+              .doc(user.uid)
+              .collection(collectionName)
+          : _firestore
+              .collection('customers')
+              .doc(user.uid)
+              .collection(collectionName)
+              .orderBy('addedAt', descending: true);
+      final cartSnap = await query.get();
 
       _activeCheckoutItems = cartSnap.docs.map((doc) {
         final data = doc.data();
@@ -349,20 +363,42 @@ class _CheckoutOrdersSummaryScreenState
         _restaurantName =
             _activeCheckoutItems.first['restaurant']?.toString() ?? 'MartFood';
       }
+      _refreshBulkSchedule();
     } catch (e) {
       debugPrint('Error loading whole cart items: $e');
     }
   }
 
+  void _redirectHomeOnEmptyCart() {
+    if (_isRedirectingHome || !mounted) return;
+    _isRedirectingHome = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Your order is empty. Redirecting to home...'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      context.go('/home');
+    });
+  }
+
   void _listenToCartChanges(String userId) {
     _cartSubscription?.cancel();
-    _cartSubscription = _firestore
-        .collection('customers')
-        .doc(userId)
-        .collection('cart')
-        .orderBy('addedAt', descending: true)
-        .snapshots()
-        .listen((cartSnap) {
+    final collectionName = widget.isBulkMode ? 'bulkCart' : 'cart';
+    final Query<Map<String, dynamic>> query = widget.isBulkMode
+        ? _firestore
+            .collection('customers')
+            .doc(userId)
+            .collection(collectionName)
+        : _firestore
+            .collection('customers')
+            .doc(userId)
+            .collection(collectionName)
+            .orderBy('addedAt', descending: true);
+    _cartSubscription = query.snapshots().listen((cartSnap) {
       if (!mounted) return;
       final newItems = cartSnap.docs.map((doc) {
         final data = doc.data();
@@ -386,6 +422,10 @@ class _CheckoutOrdersSummaryScreenState
         }
       });
       _recalculateDeliveryFee();
+      _refreshBulkSchedule();
+      if (!_isLoading && _activeCheckoutItems.isEmpty) {
+        _redirectHomeOnEmptyCart();
+      }
     }, onError: (e) {
       debugPrint('Error listening to cart changes in checkout: $e');
     });
@@ -473,6 +513,7 @@ class _CheckoutOrdersSummaryScreenState
       if (!vendorDoc.exists || vendorDoc.data() == null) return;
 
       final data = vendorDoc.data()!;
+      _vendorData = data;
       final profile = data['businessProfile'] as Map<String, dynamic>?;
 
       _restaurantName = (data['businessName'] ??
@@ -544,6 +585,7 @@ class _CheckoutOrdersSummaryScreenState
         await _checkAndApplyAddress(_selectedAddress!, silentOnSuccess: true);
       } else {
         _recalculateDeliveryFee();
+      _refreshBulkSchedule();
       }
     } catch (e) {
       debugPrint('Error resolving vendor details: $e');
@@ -706,13 +748,12 @@ class _CheckoutOrdersSummaryScreenState
         lng != null &&
         lat != 0.0 &&
         lng != 0.0) {
-      final meters = Geolocator.distanceBetween(
-        _vendorLocation!.latitude,
-        _vendorLocation!.longitude,
-        lat,
-        lng,
+      distanceKm = await RouteDistanceService.getBikeRouteDistanceKm(
+        originLat: _vendorLocation!.latitude,
+        originLng: _vendorLocation!.longitude,
+        destLat: lat,
+        destLng: lng,
       );
-      distanceKm = meters / 1000.0;
 
       await PriceHelper.initialize();
       final maxDist = PriceHelper.maxDeliveryDistance > 0
@@ -1007,15 +1048,32 @@ class _CheckoutOrdersSummaryScreenState
     final lng = _toDouble(_selectedAddress!['longitude']);
 
     if (_vendorLocation != null && lat != 0.0 && lng != 0.0) {
-      final meters = Geolocator.distanceBetween(
-        _vendorLocation!.latitude,
-        _vendorLocation!.longitude,
-        lat,
-        lng,
+      final cachedKm = RouteDistanceService.getCachedDistanceKm(
+        originLat: _vendorLocation!.latitude,
+        originLng: _vendorLocation!.longitude,
+        destLat: lat,
+        destLng: lng,
       );
-      _deliveryDistanceKm = meters / 1000.0;
-      _deliverySurcharge =
-          PriceHelper.calculateDeliverySurcharge(_deliveryDistanceKm);
+      if (cachedKm != null) {
+        _deliveryDistanceKm = cachedKm;
+        _deliverySurcharge =
+            PriceHelper.calculateDeliverySurcharge(_deliveryDistanceKm);
+      } else {
+        RouteDistanceService.getBikeRouteDistanceKm(
+          originLat: _vendorLocation!.latitude,
+          originLng: _vendorLocation!.longitude,
+          destLat: lat,
+          destLng: lng,
+        ).then((km) {
+          if (!mounted) return;
+          setState(() {
+            _deliveryDistanceKm = km;
+            _deliverySurcharge = PriceHelper.calculateDeliverySurcharge(km);
+            _deliveryFee =
+                _roundToNearest10(_baseDeliveryFee + _deliverySurcharge);
+          });
+        });
+      }
     } else {
       _deliveryDistanceKm = 0.0;
       _deliverySurcharge = 0.0;
@@ -1063,9 +1121,48 @@ class _CheckoutOrdersSummaryScreenState
         (acc, item) => acc + ((item['quantity'] ?? 1) as int),
       );
 
+  void _refreshBulkSchedule() {
+    if (!widget.isBulkMode) return;
+    int maxItemPrep = 0;
+    for (final item in _activeCheckoutItems) {
+      final p = (item['prepDaysOverride'] as num?)?.toInt() ?? 0;
+      if (p > maxItemPrep) maxItemPrep = p;
+    }
+    final settings = _vendorData?['bulkMealSettings'] as Map<String, dynamic>?;
+    final schedule = BulkScheduleHelper.computeSchedule(
+      bulkMealSettings: settings,
+      maxItemPrepDays: maxItemPrep,
+    );
+    BulkDeliveryDate? nextDate = _selectedBulkDate;
+    if (nextDate == null ||
+        !schedule.dates.any((d) => d.dateKey == nextDate!.dateKey)) {
+      nextDate = schedule.dates.isNotEmpty ? schedule.dates.first : null;
+    }
+    BulkTimeWindow? nextWindow = _selectedBulkWindow;
+    if (nextWindow == null ||
+        !schedule.timeWindows.any((w) => w.id == nextWindow!.id)) {
+      nextWindow =
+          schedule.timeWindows.isNotEmpty ? schedule.timeWindows.first : null;
+    }
+    if (mounted) {
+      setState(() {
+        _bulkSchedule = schedule;
+        _selectedBulkDate = nextDate;
+        _selectedBulkWindow = nextWindow;
+      });
+    } else {
+      _bulkSchedule = schedule;
+      _selectedBulkDate = nextDate;
+      _selectedBulkWindow = nextWindow;
+    }
+  }
+
   Future<void> _removePurchasedCartItems(String userId) async {
-    final cartRef =
-        _firestore.collection('customers').doc(userId).collection('cart');
+    final collectionName = widget.isBulkMode ? 'bulkCart' : 'cart';
+    final cartRef = _firestore
+        .collection('customers')
+        .doc(userId)
+        .collection(collectionName);
 
     for (final item in _activeCheckoutItems) {
       final itemId = item['id']?.toString();
@@ -1114,6 +1211,16 @@ class _CheckoutOrdersSummaryScreenState
             textColor: AppTheme.primaryPurpleFor(isDark),
             onPressed: _openDeliverToScreen,
           ),
+        ),
+      );
+      return;
+    }
+
+    if (widget.isBulkMode &&
+        (_selectedBulkDate == null || _selectedBulkWindow == null)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select a delivery date and time window.'),
         ),
       );
       return;
@@ -1185,7 +1292,7 @@ class _CheckoutOrdersSummaryScreenState
             throw Exception(
                 '$businessName is currently suspended and unable to accept new orders. Please remove "$itemTitle" to proceed.');
           }
-          if (!VendorStatusHelper.isStoreOpen(vData)) {
+          if (!widget.isBulkMode && !VendorStatusHelper.isStoreOpen(vData)) {
             throw Exception(
                 '$businessName is currently closed and not accepting orders. Please remove "$itemTitle" to proceed.');
           }
@@ -1208,6 +1315,35 @@ class _CheckoutOrdersSummaryScreenState
           if (isRestricted || isBanned || isSuspended) {
             throw Exception(
                 'This vendor is currently suspended and unable to accept new orders. Please try another restaurant.');
+          }
+
+          if (widget.isBulkMode) {
+            _vendorData = vendorData;
+            int maxItemPrep = 0;
+            for (final item in _activeCheckoutItems) {
+              final p = (item['prepDaysOverride'] as num?)?.toInt() ?? 0;
+              if (p > maxItemPrep) maxItemPrep = p;
+            }
+            final freshSchedule = BulkScheduleHelper.computeSchedule(
+              bulkMealSettings:
+                  vendorData['bulkMealSettings'] as Map<String, dynamic>?,
+              maxItemPrepDays: maxItemPrep,
+            );
+            final stillValidDate = _selectedBulkDate != null &&
+                freshSchedule.dates
+                    .any((d) => d.dateKey == _selectedBulkDate!.dateKey);
+            final stillValidWindow = _selectedBulkWindow != null &&
+                freshSchedule.timeWindows
+                    .any((w) => w.id == _selectedBulkWindow!.id);
+            if (!stillValidDate || !stillValidWindow) {
+              _refreshBulkSchedule();
+              throw Exception(
+                  'The daily cutoff time or schedule changed for your selected delivery slot. Please pick an updated date/window.');
+            }
+            if (_deliveryDistanceKm > PriceHelper.maxDeliveryDistance) {
+              throw Exception(
+                  'Your delivery address is outside this vendor\'s coverage area.');
+            }
           }
 
           final systemSettingsSnap = await _firestore
@@ -1488,12 +1624,30 @@ class _CheckoutOrdersSummaryScreenState
               'basePrice': _toDouble(item['basePrice'] ?? item['price']),
               'quantity': item['quantity'] ?? 1,
               'imageUrl': item['imageUrl'],
+              if (item['optionId'] != null) 'optionId': item['optionId'],
+              if (item['optionLabel'] != null)
+                'optionLabel': item['optionLabel'],
+              if (item['unit'] != null) 'unit': item['unit'],
+              if (item['quantityValue'] != null)
+                'quantityValue': item['quantityValue'],
               'selectedChoices': List<Map<String, dynamic>>.from(
                   item['selectedChoices'] ?? []),
               'selectedAddOns':
                   List<Map<String, dynamic>>.from(item['selectedAddOns'] ?? []),
             };
           }).toList(),
+          if (widget.isBulkMode) 'orderCategory': 'bulk_meal',
+          if (widget.isBulkMode &&
+              _selectedBulkDate != null &&
+              _selectedBulkWindow != null)
+            'bulkSchedule': {
+              'deliveryDate': _selectedBulkDate!.dateKey,
+              'deliveryDateLabel': _selectedBulkDate!.displayLabel,
+              'deliveryWindowId': _selectedBulkWindow!.id,
+              'deliveryWindowLabel': _selectedBulkWindow!.label,
+              'startTime': _selectedBulkWindow!.startTime,
+              'endTime': _selectedBulkWindow!.endTime,
+            },
           'subtotal': _subtotal,
           'vendorSubtotal': _vendorSubtotal,
           'deliveryFee': _deliveryFee,
@@ -1549,6 +1703,9 @@ class _CheckoutOrdersSummaryScreenState
           await OrderCompletionService.completeOrderPayment(
             orderId: orderRef.id,
           );
+          if (widget.isBulkMode) {
+            await _removePurchasedCartItems(uid);
+          }
           if (!mounted) return;
           setState(() => _isLoading = false);
           context.go('/orders?showSuccess=true');
@@ -1617,12 +1774,29 @@ class _CheckoutOrdersSummaryScreenState
             'basePrice': _toDouble(item['basePrice'] ?? item['price']),
             'quantity': item['quantity'] ?? 1,
             'imageUrl': item['imageUrl'],
+            if (item['optionId'] != null) 'optionId': item['optionId'],
+            if (item['optionLabel'] != null) 'optionLabel': item['optionLabel'],
+            if (item['unit'] != null) 'unit': item['unit'],
+            if (item['quantityValue'] != null)
+              'quantityValue': item['quantityValue'],
             'selectedChoices':
                 List<Map<String, dynamic>>.from(item['selectedChoices'] ?? []),
             'selectedAddOns':
                 List<Map<String, dynamic>>.from(item['selectedAddOns'] ?? []),
           };
         }).toList(),
+        if (widget.isBulkMode) 'orderCategory': 'bulk_meal',
+        if (widget.isBulkMode &&
+            _selectedBulkDate != null &&
+            _selectedBulkWindow != null)
+          'bulkSchedule': {
+            'deliveryDate': _selectedBulkDate!.dateKey,
+            'deliveryDateLabel': _selectedBulkDate!.displayLabel,
+            'deliveryWindowId': _selectedBulkWindow!.id,
+            'deliveryWindowLabel': _selectedBulkWindow!.label,
+            'startTime': _selectedBulkWindow!.startTime,
+            'endTime': _selectedBulkWindow!.endTime,
+          },
         'subtotal': _subtotal,
         'vendorSubtotal': _vendorSubtotal,
         'deliveryFee': _deliveryFee,
@@ -2892,12 +3066,16 @@ class _CheckoutOrdersSummaryScreenState
         _activeCheckoutItems.removeAt(index);
       });
       _recalculateDeliveryFee();
+      _refreshBulkSchedule();
+      if (!_isLoading && _activeCheckoutItems.isEmpty) {
+        _redirectHomeOnEmptyCart();
+      }
 
       if (user != null && docId != null && docId.isNotEmpty) {
         _firestore
             .collection('customers')
             .doc(user.uid)
-            .collection('cart')
+            .collection(widget.isBulkMode ? 'bulkCart' : 'cart')
             .doc(docId)
             .delete()
             .catchError((e) {
@@ -2927,7 +3105,7 @@ class _CheckoutOrdersSummaryScreenState
       _firestore
           .collection('customers')
           .doc(user.uid)
-          .collection('cart')
+          .collection(widget.isBulkMode ? 'bulkCart' : 'cart')
           .doc(docId)
           .update({'quantity': newQty}).catchError((e) {
         debugPrint('Error updating item quantity in cart: $e');
@@ -3164,15 +3342,70 @@ class _CheckoutOrdersSummaryScreenState
                 if (_showOrderDetails) ...[
                   if (_activeCheckoutItems.isEmpty) ...[
                     Padding(
-                      padding: EdgeInsets.symmetric(vertical: 40.h),
+                      padding: EdgeInsets.symmetric(vertical: 48.h),
                       child: Center(
-                        child: Text(
-                          'No items in checkout.',
-                          style: TextStyle(
-                            color: mutedTextColor,
-                            fontSize:
-                                AppTypography.font(AppFontSizes.bodyMedium),
-                          ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 72.w,
+                              height: 72.w,
+                              decoration: BoxDecoration(
+                                color: purpleColor.withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(22.r),
+                              ),
+                              child: Icon(
+                                LucideIcons.shoppingBag,
+                                color: purpleColor,
+                                size: 30.sp,
+                              ),
+                            ),
+                            SizedBox(height: 16.h),
+                            Text(
+                              'Your order is empty',
+                              style: TextStyle(
+                                color: primaryTextColor,
+                                fontSize: AppTypography.font(
+                                    AppFontSizes.headlineSmall),
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            SizedBox(height: 8.h),
+                            Text(
+                              'Add items from a restaurant to start an order.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: mutedTextColor,
+                                fontSize:
+                                    AppTypography.font(AppFontSizes.bodySmall),
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            SizedBox(height: 20.h),
+                            ElevatedButton(
+                              onPressed: () => context.go('/home'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: purpleColor,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16.r),
+                                ),
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 24.w,
+                                  vertical: 14.h,
+                                ),
+                              ),
+                              child: Text(
+                                'Explore Restaurants',
+                                style: TextStyle(
+                                  fontSize: AppTypography.font(
+                                      AppFontSizes.bodyMedium),
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -3283,6 +3516,32 @@ class _CheckoutOrdersSummaryScreenState
                                           fontWeight: FontWeight.w500,
                                         ),
                                       ),
+                                      if ((item['optionLabel'] ?? '')
+                                              .toString()
+                                              .isNotEmpty ||
+                                          (item['unit'] ?? '')
+                                              .toString()
+                                              .isNotEmpty) ...[
+                                        SizedBox(height: 4.h),
+                                        Text(
+                                          [
+                                            if ((item['optionLabel'] ?? '')
+                                                .toString()
+                                                .isNotEmpty)
+                                              item['optionLabel'].toString(),
+                                            if ((item['unit'] ?? '')
+                                                .toString()
+                                                .isNotEmpty)
+                                              item['unit'].toString(),
+                                          ].join(' · '),
+                                          style: TextStyle(
+                                            color: purpleColor,
+                                            fontSize: AppTypography.font(
+                                                AppFontSizes.caption),
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
                                       if (itemChoices.isNotEmpty) ...[
                                         SizedBox(height: 4.h),
                                         Text(
@@ -3471,101 +3730,275 @@ class _CheckoutOrdersSummaryScreenState
                   ),
                 ],
 
-                SectionDivider(
-                  margin: EdgeInsets.only(
-                      left: -20.w, right: -20.w, top: 16.h, bottom: 20.h),
-                ),
+                if (_activeCheckoutItems.isNotEmpty) ...[
+                  SectionDivider(
+                    margin: EdgeInsets.only(
+                        left: -20.w, right: -20.w, top: 16.h, bottom: 20.h),
+                  ),
 
-                // Leave a note for the restaurant Section
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Leave a note for the restaurant',
-                            style: TextStyle(
-                              color: primaryTextColor,
-                              fontSize:
-                                  AppTypography.font(AppFontSizes.bodyMedium),
-                              fontWeight: FontWeight.w800,
+                  // Leave a note for the restaurant Section
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Leave a note for the restaurant',
+                              style: TextStyle(
+                                color: primaryTextColor,
+                                fontSize: AppTypography.font(
+                                    AppFontSizes.bodyMedium),
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          SizedBox(height: 4.h),
-                          Text(
-                            _restaurantNote.isNotEmpty
-                                ? _restaurantNote
-                                : 'Optional message to the vendor',
-                            style: TextStyle(
-                              color: mutedTextColor,
-                              fontSize:
-                                  AppTypography.font(AppFontSizes.bodySmall),
-                              fontWeight: FontWeight.w600,
+                            SizedBox(height: 4.h),
+                            Text(
+                              _restaurantNote.isNotEmpty
+                                  ? _restaurantNote
+                                  : 'Optional message to the vendor',
+                              style: TextStyle(
+                                color: mutedTextColor,
+                                fontSize: AppTypography.font(
+                                    AppFontSizes.bodySmall),
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    ElevatedButton(
-                      onPressed: _showRestaurantNoteBottomSheet,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor:
-                            isDark ? Colors.grey[800] : const Color(0xFFF3F4F6),
-                        foregroundColor: primaryTextColor,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999.r),
-                        ),
-                        padding: EdgeInsets.symmetric(
-                            horizontal: 20.w, vertical: 8.h),
-                        elevation: 0,
-                      ),
-                      child: Text(
-                        _restaurantNote.isNotEmpty ? 'Edit' : 'Add',
-                        style: TextStyle(
-                          fontSize: AppTypography.font(AppFontSizes.bodySmall),
-                          fontWeight: FontWeight.w700,
+                          ],
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                      ElevatedButton(
+                        onPressed: _showRestaurantNoteBottomSheet,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isDark
+                              ? AppTheme.darkBorder
+                              : AppTheme.lightInputFill,
+                          foregroundColor: primaryTextColor,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999.r),
+                          ),
+                          padding: EdgeInsets.symmetric(
+                              horizontal: 20.w, vertical: 8.h),
+                          elevation: 0,
+                        ),
+                        child: Text(
+                          _restaurantNote.isNotEmpty ? 'Edit' : 'Add',
+                          style: TextStyle(
+                            fontSize:
+                                AppTypography.font(AppFontSizes.bodySmall),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
         ),
 
         // Sticky Bottom Action Button: Proceed Payment
-        Padding(
-          padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 20.h),
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                _tabController.animateTo(1);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: purpleColor,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16.r),
+        if (_activeCheckoutItems.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 20.h),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () {
+                  _tabController.animateTo(1);
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: purpleColor,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16.r),
+                  ),
+                  padding: EdgeInsets.symmetric(vertical: 16.h),
+                  elevation: 0,
                 ),
-                padding: EdgeInsets.symmetric(vertical: 16.h),
-                elevation: 0,
-              ),
-              child: Text(
-                'Proceed payment of ${_formatCurrency(_totalPrice)}',
-                style: TextStyle(
-                  fontSize: AppTypography.font(AppFontSizes.bodyMedium),
-                  fontWeight: FontWeight.w800,
+                child: Text(
+                  'Proceed payment of ${_formatCurrency(_totalPrice)}',
+                  style: TextStyle(
+                    fontSize: AppTypography.font(AppFontSizes.bodyMedium),
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
+    );
+  }
+
+  Widget _buildBulkDeliveryScheduleCard({
+    required bool isDark,
+    required Color surfaceColor,
+    required Color primaryTextColor,
+    required Color mutedTextColor,
+    required Color purpleColor,
+    required Color borderColor,
+  }) {
+    final schedule = _bulkSchedule;
+    final dates = schedule?.dates ?? const <BulkDeliveryDate>[];
+    final windows = schedule?.timeWindows ?? const <BulkTimeWindow>[];
+
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(16.w),
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(18.r),
+        border: Border.all(color: borderColor, width: 1),
+        boxShadow: null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(LucideIcons.calendarClock, size: 18.sp, color: purpleColor),
+              SizedBox(width: 8.w),
+              Text(
+                'Delivery Schedule',
+                style: TextStyle(
+                  color: primaryTextColor,
+                  fontSize: AppTypography.font(AppFontSizes.titleMedium),
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const Spacer(),
+              if (schedule != null)
+                Text(
+                  'Cutoff ${BulkScheduleHelper.formatCutoffTime(schedule.dailyCutoffTime)}',
+                  style: TextStyle(
+                    color: schedule.isAfterCutoff
+                        ? AppTheme.promoRed
+                        : mutedTextColor,
+                    fontSize: AppTypography.font(AppFontSizes.caption),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+          SizedBox(height: 12.h),
+          Text(
+            'Select Delivery Date',
+            style: TextStyle(
+              color: mutedTextColor,
+              fontSize: AppTypography.font(AppFontSizes.caption),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          SizedBox(height: 8.h),
+          if (dates.isEmpty)
+            Text(
+              'No available delivery dates found for this kitchen.',
+              style: TextStyle(
+                color: AppTheme.promoRed,
+                fontSize: AppTypography.font(AppFontSizes.caption),
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          else
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: dates.map((d) {
+                  final isSelected = _selectedBulkDate?.dateKey == d.dateKey;
+                  return Padding(
+                    padding: EdgeInsets.only(right: 8.w),
+                    child: InkWell(
+                      onTap: () => setState(() => _selectedBulkDate = d),
+                      borderRadius: BorderRadius.circular(12.r),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: 12.w, vertical: 8.h),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? purpleColor
+                              : (isDark
+                                  ? AppTheme.darkSurface
+                                  : AppTheme.lightInputFill),
+                          borderRadius: BorderRadius.circular(12.r),
+                          border: Border.all(
+                            color: isSelected ? purpleColor : borderColor,
+                            width: 1,
+                          ),
+                        ),
+                        child: Text(
+                          d.displayLabel,
+                          style: TextStyle(
+                            color: isSelected ? Colors.white : primaryTextColor,
+                            fontSize: AppTypography.font(AppFontSizes.caption),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          SizedBox(height: 14.h),
+          Text(
+            'Select Delivery Window',
+            style: TextStyle(
+              color: mutedTextColor,
+              fontSize: AppTypography.font(AppFontSizes.caption),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          SizedBox(height: 8.h),
+          if (windows.isEmpty)
+            Text(
+              'No delivery time windows configured for this kitchen.',
+              style: TextStyle(
+                color: AppTheme.promoRed,
+                fontSize: AppTypography.font(AppFontSizes.caption),
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          else
+            Wrap(
+              spacing: 8.w,
+              runSpacing: 8.h,
+              children: windows.map((w) {
+                final isSelected = _selectedBulkWindow?.id == w.id;
+                return InkWell(
+                  onTap: () => setState(() => _selectedBulkWindow = w),
+                  borderRadius: BorderRadius.circular(12.r),
+                  child: Container(
+                    padding:
+                        EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? purpleColor
+                          : (isDark
+                              ? AppTheme.darkSurface
+                              : AppTheme.lightInputFill),
+                      borderRadius: BorderRadius.circular(12.r),
+                      border: Border.all(
+                        color: isSelected ? purpleColor : borderColor,
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      w.label,
+                      style: TextStyle(
+                        color: isSelected ? Colors.white : primaryTextColor,
+                        fontSize: AppTypography.font(AppFontSizes.caption),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+        ],
+      ),
     );
   }
 
@@ -3785,6 +4218,17 @@ class _CheckoutOrdersSummaryScreenState
                         ),
                       ],
                     ),
+                  ),
+                ],
+                if (widget.isBulkMode) ...[
+                  SizedBox(height: 16.h),
+                  _buildBulkDeliveryScheduleCard(
+                    isDark: isDark,
+                    surfaceColor: surfaceColor,
+                    primaryTextColor: primaryTextColor,
+                    mutedTextColor: mutedTextColor,
+                    purpleColor: purpleColor,
+                    borderColor: borderColor,
                   ),
                 ],
                 SectionDivider(
@@ -4073,7 +4517,17 @@ class _CheckoutOrdersSummaryScreenState
                       ),
                       ElevatedButton(
                         onPressed: () async {
-                          final res = await context.push('/special_offers');
+                          final res = await context.push(
+                            '/special_offers',
+                            extra: {
+                              if (_selectedPromo?['id'] != null)
+                                'selectedPromoId':
+                                    _selectedPromo!['id'].toString(),
+                              if (_vendorId != null) 'vendorId': _vendorId,
+                              if (_restaurantType != null)
+                                'restaurantType': _restaurantType,
+                            },
+                          );
                           if (res is Map<String, dynamic>) {
                             setState(() {
                               _selectedPromo = res;

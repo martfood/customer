@@ -10,6 +10,7 @@ class PriceHelper {
   static double groceryMarkup = 5.0;
   static double bakeryMarkup = 8.0;
   static double pharmacyMarkup = 3.0;
+  static double bulkMealMarkup = 0.0;
 
   // Dynamic delivery fee tiers
   static double deliveryFreeZoneKm = 2.0;
@@ -192,6 +193,7 @@ class PriceHelper {
           groceryMarkup = _toDouble(data['groceryMarkup']) ?? groceryMarkup;
           bakeryMarkup = _toDouble(data['bakeryMarkup']) ?? bakeryMarkup;
           pharmacyMarkup = _toDouble(data['pharmacyMarkup']) ?? pharmacyMarkup;
+          bulkMealMarkup = _toDouble(data['bulkMealMarkup']) ?? restaurantMarkup;
 
           deliveryFreeZoneKm = _toDouble(data['deliveryFreeZoneKm']) ?? deliveryFreeZoneKm;
           deliveryTier1MaxKm = _toDouble(data['deliveryTier1MaxKm']) ?? deliveryTier1MaxKm;
@@ -248,6 +250,17 @@ class PriceHelper {
     if (markup <= 0) return basePrice;
     
     final inflated = basePrice * (1 + (markup / 100.0));
+    // Round up to nearest 100
+    final rounded = (inflated / 100.0).ceil() * 100.0;
+    return rounded;
+  }
+
+  /// Calculates marked-up bulk meal price rounded up to the nearest 100
+  static double applyBulkMarkup(double rawPrice) {
+    if (rawPrice <= 0) return 0.0;
+    if (bulkMealMarkup <= 0) return rawPrice;
+
+    final inflated = rawPrice * (1 + (bulkMealMarkup / 100.0));
     // Round up to nearest 100
     final rounded = (inflated / 100.0).ceil() * 100.0;
     return rounded;

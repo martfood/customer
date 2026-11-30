@@ -2006,9 +2006,7 @@ class _RestaurantFoodDetailsScreenState
                             return;
                           }
 
-                          context.push('/checkout', extra: {
-                            'checkoutItems': [singleOrder],
-                          });
+                          context.push('/checkout');
                         }
                       },
                 style: ElevatedButton.styleFrom(

@@ -573,36 +573,99 @@ exports.paystackWebhook = onRequest(async (req, res) => {
       }
 
       // Decrement Inventory Stock
-      const postCollections = ["resturantPosts", "grocerytPosts", "pharmacytPosts", "bakerytPosts"];
-      for (const item of items) {
-        const itemId = item.id ? item.id.toString() : "";
-        const deductQty = item.quantity ? parseInt(item.quantity) : 1;
-        if (!itemId) continue;
+      if (orderData.orderCategory === "bulk_meal") {
+        for (const item of items) {
+          const postId = (item.postId || item.bulkMealPostId || item.id || "").toString();
+          const deductQty = item.quantity ? parseInt(item.quantity, 10) : 1;
+          if (!postId || isNaN(deductQty) || deductQty <= 0) continue;
 
-        for (const coll of postCollections) {
           try {
-            const pRef = db.collection(coll).doc(itemId);
+            const pRef = db.collection("bulkMealPosts").doc(postId);
             const pSnap = await pRef.get();
-            if (pSnap.exists) {
-              const pData = pSnap.data() || {};
-              const curQty = pData.quantity;
-              if (typeof curQty === "number") {
-                const newQty = (curQty - deductQty) > 0 ? (curQty - deductQty) : 0;
-                await pRef.update({
-                  quantity: newQty,
-                  stockQuantity: newQty,
-                  inStock: newQty > 0,
-                });
-              } else {
-                await pRef.update({
-                  quantity: admin.firestore.FieldValue.increment(-deductQty),
-                  stockQuantity: admin.firestore.FieldValue.increment(-deductQty),
-                });
+            if (!pSnap.exists) continue;
+
+            const pData = pSnap.data() || {};
+            const options = Array.isArray(pData.quantityOptions) ? pData.quantityOptions : [];
+            if (options.length === 0) continue;
+
+            const targetOptId = item.quantityOptionId || item.optionId || null;
+            const targetOptLabel =
+              item.quantityOptionLabel ||
+              item.optionLabel ||
+              item.unitLabel ||
+              (item.selectedOption && item.selectedOption.label) ||
+              null;
+            const choiceLabels = Array.isArray(item.selectedChoices)
+              ? item.selectedChoices.map((c) => c && c.label).filter(Boolean)
+              : [];
+
+            let updated = false;
+            const nextOptions = options.map((opt) => {
+              if (!opt || typeof opt !== "object") return opt;
+              const matchesId = targetOptId != null && opt.id != null && opt.id === targetOptId;
+              const matchesLabel =
+                targetOptLabel != null && opt.label != null && opt.label === targetOptLabel;
+              const matchesChoice = opt.label != null && choiceLabels.includes(opt.label);
+              const isSingleDefault =
+                options.length === 1 && targetOptId == null && targetOptLabel == null;
+
+              if ((matchesId || matchesLabel || matchesChoice || isSingleDefault) && opt.stockQuantity != null) {
+                const curStock = Number(opt.stockQuantity);
+                if (!isNaN(curStock)) {
+                  const newStock = curStock - deductQty > 0 ? curStock - deductQty : 0;
+                  updated = true;
+                  return { ...opt, stockQuantity: newStock };
+                }
               }
-              break;
+              return opt;
+            });
+
+            if (updated) {
+              const trackedOpts = nextOptions.filter((o) => o && o.stockQuantity != null);
+              const anyInStock =
+                trackedOpts.length === 0 ||
+                trackedOpts.some((o) => Number(o.stockQuantity) > 0);
+              await pRef.update({
+                quantityOptions: nextOptions,
+                inStock: anyInStock,
+              });
             }
           } catch (stErr) {
-            logger.error(`Error decrementing stock for ${itemId}:`, stErr);
+            logger.error(`Error decrementing bulk meal stock for ${postId}:`, stErr);
+          }
+        }
+      } else {
+        const postCollections = ["resturantPosts", "grocerytPosts", "pharmacytPosts", "bakerytPosts"];
+        for (const item of items) {
+          const itemId = item.id ? item.id.toString() : "";
+          const deductQty = item.quantity ? parseInt(item.quantity) : 1;
+          if (!itemId) continue;
+
+          for (const coll of postCollections) {
+            try {
+              const pRef = db.collection(coll).doc(itemId);
+              const pSnap = await pRef.get();
+              if (pSnap.exists) {
+                const pData = pSnap.data() || {};
+                const curQty = pData.quantity;
+                if (typeof curQty === "number") {
+                  const newQty = (curQty - deductQty) > 0 ? (curQty - deductQty) : 0;
+                  await pRef.update({
+                    quantity: newQty,
+                    stockQuantity: newQty,
+                    inStock: newQty > 0,
+                  });
+                } else {
+                  await pRef.update({
+                    quantity: admin.firestore.FieldValue.increment(-deductQty),
+                    stockQuantity: admin.firestore.FieldValue.increment(-deductQty),
+                  });
+                }
+                break;
+              }
+            } catch (stErr) {
+              logger.error(`Error decrementing stock for ${itemId}:`, stErr);
+            }
           }
         }
       }
@@ -680,9 +743,20 @@ exports.paystackWebhook = onRequest(async (req, res) => {
       if (customerId) {
         try {
           const cartCol = db.collection("customers").doc(customerId).collection("cart");
+          const bulkCartCol = db.collection("customers").doc(customerId).collection("bulkCart");
           for (const item of items) {
             if (item.id) {
-              await cartCol.doc(item.id.toString()).delete();
+              const docId = item.id.toString();
+              await cartCol.doc(docId).delete();
+              if (orderData.orderCategory === "bulk_meal") {
+                await bulkCartCol.doc(docId).delete();
+              }
+            }
+            if (orderData.orderCategory === "bulk_meal" && item.cartItemId) {
+              const cartItemId = item.cartItemId.toString();
+              if (cartItemId && cartItemId !== (item.id ? item.id.toString() : "")) {
+                await bulkCartCol.doc(cartItemId).delete();
+              }
             }
           }
         } catch (cErr) {

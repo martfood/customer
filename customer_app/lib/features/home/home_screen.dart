@@ -11,7 +11,9 @@ import '../../core/widgets/guest_auth_prompt_sheet.dart';
 import 'package:shared_widgets/widgets/food_card_vertical.dart';
 import 'package:shared_widgets/widgets/vendor_promo_badge.dart';
 import 'package:shared_widgets/widgets/bulk_meal_card.dart';
+import 'package:shared_widgets/widgets/bulk_order_card.dart';
 import 'package:shared_widgets/core/utils/meal_time_helper.dart';
+import '../../core/utils/bulk_schedule_helper.dart';
 import 'package:shared_widgets/widgets/bottom_nav_bar.dart';
 import 'package:shared_widgets/widgets/section_divider.dart';
 import 'package:go_router/go_router.dart';
@@ -56,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final Stream<DocumentSnapshot>? _userStream;
   late final Stream<QuerySnapshot> _vendorsStream;
   late final Stream<QuerySnapshot> _discountStream;
+  late final Stream<QuerySnapshot> _bulkOrderPostsStream;
   late final Stream<QuerySnapshot> _bulkMealsStream;
 
   static Map<String, Map<String, dynamic>> _cachedVendorsMap = {};
@@ -157,6 +160,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _discountStream = FirebaseFirestore.instance
         .collection('resturantPosts')
         .where('isPromotion', isEqualTo: true)
+        .snapshots();
+
+    _bulkOrderPostsStream = FirebaseFirestore.instance
+        .collection('bulkMealPosts')
+        .where('inStock', isEqualTo: true)
+        .where('visibleOnMenu', isEqualTo: true)
         .snapshots();
 
     _bulkMealsStream =
@@ -938,7 +947,10 @@ class _HomeScreenState extends State<HomeScreen> {
                               // Discounts Section
                               SliverToBoxAdapter(
                                   child: _buildDiscountSection(isDark)),
-                              // Bulk Items Section
+                              // Bulk Meals Section
+                              SliverToBoxAdapter(
+                                  child: _buildBulkOrdersSection(isDark)),
+                              // Schedule Meal Section
                               SliverToBoxAdapter(
                                   child: _buildBulkMealsSection(isDark)),
                               // Restaurants Section
@@ -2142,6 +2154,165 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       );
                     },
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ── Bulk Meals Section ──────────────────────────────────────────────────────────
+
+  Widget _buildBulkOrdersSection(bool isDark) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: _bulkOrderPostsStream,
+      builder: (context, snapshot) {
+        if (_currentPosition == null || !_vendorsLoaded) {
+          return const SizedBox.shrink();
+        }
+        final docs = snapshot.data?.docs ?? [];
+        final filteredDocs = docs.where((doc) {
+          final data = doc.data() as Map<String, dynamic>;
+          final vendorId = (data['vendorId'] ?? '').toString();
+          if (vendorId.isEmpty) return false;
+          final vendorInfo = _vendorsMap[vendorId];
+          if (vendorInfo == null) return false;
+
+          final bulkSettings =
+              vendorInfo['bulkMealSettings'] as Map<String, dynamic>?;
+          final offersBulk = vendorInfo['offersBulkMeals'] == true ||
+              (bulkSettings?['enabled'] == true);
+          if (!offersBulk) return false;
+
+          final profile =
+              vendorInfo['businessProfile'] as Map<String, dynamic>?;
+          final geoPoint = (profile?['currentvendorLocation'] as GeoPoint?) ??
+              (vendorInfo['currentvendorLocation'] as GeoPoint?);
+          if (geoPoint == null ||
+              (geoPoint.latitude == 0 && geoPoint.longitude == 0)) {
+            return false;
+          }
+
+          final dist = _getDistanceToVendor(vendorId);
+          return dist <= PriceHelper.maxDeliveryDistance;
+        }).toList();
+
+        if (filteredDocs.isEmpty) {
+          return const SizedBox.shrink();
+        }
+
+        filteredDocs.sort((a, b) {
+          final distA = _getDistanceToVendor(
+              ((a.data() as Map<String, dynamic>)['vendorId'] ?? '')
+                  .toString());
+          final distB = _getDistanceToVendor(
+              ((b.data() as Map<String, dynamic>)['vendorId'] ?? '')
+                  .toString());
+          return distA.compareTo(distB);
+        });
+
+        final isTablet = MediaQuery.of(context).size.width >= 600;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSectionDivider(isDark),
+            _buildSectionHeader(
+              'Bulk Meals',
+              () => context.push('/bulk-meals'),
+              subtitle:
+                  'Order pots, trays & liters in bulk for scheduled delivery.',
+            ),
+            SizedBox(height: 6.h),
+            SizedBox(
+              height: isTablet ? 300.h : 292.h,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.symmetric(horizontal: 20.w),
+                itemCount: filteredDocs.length,
+                itemBuilder: (context, index) {
+                  final doc = filteredDocs[index];
+                  final data = doc.data() as Map<String, dynamic>;
+                  final postId = doc.id;
+                  final vendorId = (data['vendorId'] ?? '').toString();
+                  final vendorInfo = _vendorsMap[vendorId];
+                  final profile =
+                      vendorInfo?['businessProfile'] as Map<String, dynamic>?;
+                  final vName = (profile?['businessName'] ??
+                          vendorInfo?['businessName'] ??
+                          data['vendorName'] ??
+                          '')
+                      .toString();
+
+                  final title = (data['name'] ?? 'Bulk Meal').toString();
+                  final photoUrl =
+                      (data['photoUrl'] ?? data['imageUrl'] ?? '').toString();
+
+                  final rawOptions =
+                      data['quantityOptions'] as List<dynamic>? ?? const [];
+                  double minBasePrice = double.infinity;
+                  double? minPromoPrice;
+                  final List<String> optionLabels = [];
+
+                  for (final rawOpt in rawOptions) {
+                    if (rawOpt is! Map) continue;
+                    final opt = Map<String, dynamic>.from(rawOpt);
+                    final label =
+                        (opt['label'] ?? opt['unit'] ?? '').toString().trim();
+                    if (label.isNotEmpty) optionLabels.add(label);
+
+                    final rawPrice = (opt['price'] as num?)?.toDouble() ?? 0.0;
+                    if (rawPrice <= 0) continue;
+                    final markedPrice = PriceHelper.applyBulkMarkup(rawPrice);
+                    final rawPromo = (opt['promoPrice'] as num?)?.toDouble();
+                    final markedPromo = (rawPromo != null && rawPromo > 0)
+                        ? PriceHelper.applyBulkMarkup(rawPromo)
+                        : null;
+
+                    if (markedPrice < minBasePrice) {
+                      minBasePrice = markedPrice;
+                      minPromoPrice = markedPromo;
+                    }
+                  }
+
+                  if (minBasePrice == double.infinity) {
+                    minBasePrice = 0.0;
+                  }
+
+                  final String unitSummary = optionLabels.isEmpty
+                      ? ''
+                      : (optionLabels.length <= 2
+                          ? optionLabels.join(' · ')
+                          : '${optionLabels.take(2).join(' · ')} +${optionLabels.length - 2}');
+
+                  final bulkSettings =
+                      vendorInfo?['bulkMealSettings'] as Map<String, dynamic>?;
+                  final int prepDays =
+                      (data['prepDaysOverride'] as num?)?.toInt() ??
+                          (bulkSettings?['defaultPrepDays'] as num?)?.toInt() ??
+                          1;
+
+                  return Padding(
+                    padding: EdgeInsets.only(right: 16.w),
+                    child: BulkOrderCard(
+                      title: title,
+                      imageUrl: photoUrl,
+                      startingPrice: minBasePrice,
+                      promoStartingPrice: minPromoPrice,
+                      vendorName: vName.isNotEmpty ? vName : null,
+                      isVerified: true,
+                      vendorData: vendorInfo,
+                      unitSummary: unitSummary,
+                      leadTimeLabel:
+                          BulkScheduleHelper.formatLeadTimeLabel(prepDays),
+                      onTap: () => context.push(
+                        '/bulk-meal-details/$postId',
+                        extra: {'postId': postId, 'vendorId': vendorId},
+                      ),
+                    ),
                   );
                 },
               ),
