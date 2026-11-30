@@ -390,27 +390,6 @@ class _BulkMealsDiscoveryScreenState extends State<BulkMealsDiscoveryScreen> {
                                       ],
                                     ),
                                   ),
-                                  Container(
-                                    padding: EdgeInsets.symmetric(
-                                        horizontal: 8.w, vertical: 4.h),
-                                    decoration: BoxDecoration(
-                                      color: purple.withValues(alpha: 0.1),
-                                      borderRadius: BorderRadius.circular(20.r),
-                                      border: Border.all(
-                                        color: purple.withValues(alpha: 0.25),
-                                        width: 1,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '${dist.toStringAsFixed(1)} km',
-                                      style: TextStyle(
-                                        fontSize: AppTypography.font(
-                                            AppFontSizes.caption),
-                                        fontWeight: FontWeight.w700,
-                                        color: purple,
-                                      ),
-                                    ),
-                                  ),
                                 ],
                               ),
                               SizedBox(height: 6.h),

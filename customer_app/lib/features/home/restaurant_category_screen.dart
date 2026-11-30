@@ -32,8 +32,10 @@ class _RestaurantCategoryScreenState extends State<RestaurantCategoryScreen> {
   String _fullAddress = '';
 
   Map<String, int> _vendorPostCounts = {};
+  Map<String, int> _vendorBulkPostCounts = {};
   bool _postsLoaded = false;
   StreamSubscription<QuerySnapshot>? _postsSubscription;
+  StreamSubscription<QuerySnapshot>? _bulkPostsSubscription;
 
   @override
   void initState() {
@@ -67,6 +69,25 @@ class _RestaurantCategoryScreenState extends State<RestaurantCategoryScreen> {
         });
       }
     });
+
+    _bulkPostsSubscription = FirebaseFirestore.instance
+        .collection('bulkMealPosts')
+        .snapshots()
+        .listen((snapshot) {
+      final counts = <String, int>{};
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final vendorId = data['vendorId']?.toString();
+        if (vendorId != null && vendorId.isNotEmpty) {
+          counts[vendorId] = (counts[vendorId] ?? 0) + 1;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _vendorBulkPostCounts = counts;
+        });
+      }
+    });
   }
 
   void _onLocationChanged() {
@@ -86,6 +107,7 @@ class _RestaurantCategoryScreenState extends State<RestaurantCategoryScreen> {
   @override
   void dispose() {
     _postsSubscription?.cancel();
+    _bulkPostsSubscription?.cancel();
     PriceHelper.locationNotifier.removeListener(_onLocationChanged);
     _searchController.dispose();
     super.dispose();
@@ -459,8 +481,9 @@ class _RestaurantCategoryScreenState extends State<RestaurantCategoryScreen> {
 
                 if (profile?['category'] != 'Restaurant') return false;
 
-                // Only vendors with a minimum of 3 restaurant posts are displayed to customers
-                final postCount = _vendorPostCounts[doc.id] ?? 0;
+                // Only vendors with a minimum of 3 regular/scheduled or bulk meal posts are displayed to customers
+                final postCount = (_vendorPostCounts[doc.id] ?? 0) +
+                    (_vendorBulkPostCounts[doc.id] ?? 0);
                 if (postCount < 3) return false;
 
                 // Search filter

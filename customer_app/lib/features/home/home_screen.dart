@@ -66,14 +66,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   static Map<String, int> _cachedRestaurantPostCounts = {};
   static bool _hasLoadedRestaurantPostsOnce = false;
+  static Map<String, int> _cachedBulkPostCounts = {};
 
   Position? _currentPosition;
   Map<String, Map<String, dynamic>> _vendorsMap = _cachedVendorsMap;
   bool _vendorsLoaded = _hasLoadedVendorsOnce;
   Map<String, int> _restaurantPostCounts = _cachedRestaurantPostCounts;
+  Map<String, int> _bulkPostCounts = _cachedBulkPostCounts;
   bool _restaurantPostsLoaded = _hasLoadedRestaurantPostsOnce;
   StreamSubscription<QuerySnapshot>? _vendorsSubscription;
   StreamSubscription<QuerySnapshot>? _restaurantPostsSubscription;
+  StreamSubscription<QuerySnapshot>? _bulkPostsSubscription;
   StreamSubscription<QuerySnapshot>? _addressesSubscription;
   StreamSubscription<QuerySnapshot>? _deliveredOrdersSubscription;
   final Set<String> _promptedReviewOrderIds = {};
@@ -153,6 +156,26 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {
           _restaurantPostCounts = counts;
           _restaurantPostsLoaded = true;
+        });
+      }
+    });
+
+    _bulkPostsSubscription = FirebaseFirestore.instance
+        .collection('bulkMealPosts')
+        .snapshots()
+        .listen((snapshot) {
+      final counts = <String, int>{};
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final vendorId = data['vendorId']?.toString();
+        if (vendorId != null && vendorId.isNotEmpty) {
+          counts[vendorId] = (counts[vendorId] ?? 0) + 1;
+        }
+      }
+      _cachedBulkPostCounts = counts;
+      if (mounted) {
+        setState(() {
+          _bulkPostCounts = counts;
         });
       }
     });
@@ -478,6 +501,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _bannerController.dispose();
     _vendorsSubscription?.cancel();
     _restaurantPostsSubscription?.cancel();
+    _bulkPostsSubscription?.cancel();
     _addressesSubscription?.cancel();
     _serviceAvailabilitySubscription?.cancel();
     _deliveredOrdersSubscription?.cancel();
@@ -2502,7 +2526,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _vendorsMap.isNotEmpty &&
         _restaurantPostsLoaded) {
       final hasEligibleNearby = _vendorsMap.entries.any((entry) {
-        final postCount = _restaurantPostCounts[entry.key] ?? 0;
+        final postCount = (_restaurantPostCounts[entry.key] ?? 0) +
+            (_bulkPostCounts[entry.key] ?? 0);
         if (postCount < 3) return false;
         return _getDistanceToVendor(entry.key) <=
             PriceHelper.maxDeliveryDistance;
@@ -2537,7 +2562,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
             final nearby = _vendorsMap.entries.where((entry) {
               final vendorId = entry.key;
-              final postCount = _restaurantPostCounts[vendorId] ?? 0;
+              final postCount = (_restaurantPostCounts[vendorId] ?? 0) +
+                  (_bulkPostCounts[vendorId] ?? 0);
               if (postCount < 3) return false;
               final dist = _getDistanceToVendor(vendorId);
               return dist <= PriceHelper.maxDeliveryDistance;
