@@ -424,25 +424,33 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
                             children: [
                               // ─── 1. Delivery Location Top Bar ──────────────
                               Padding(
-                                padding: EdgeInsets.fromLTRB(20.w, 10.h, 20.w, 8.h),
+                                padding:
+                                    EdgeInsets.fromLTRB(20.w, 10.h, 20.w, 8.h),
                                 child: InkWell(
                                   onTap: () async {
-                                    final result =
-                                        await context.push('/profile/address/location');
-                                    if (result != null && result is Map<String, dynamic>) {
+                                    final result = await context
+                                        .push('/profile/address/location');
+                                    if (result != null &&
+                                        result is Map<String, dynamic>) {
                                       final newAddr = result['address'] ?? '';
-                                      final double? lat = result['latitude'] != null
-                                          ? (result['latitude'] as num).toDouble()
-                                          : null;
-                                      final double? lng = result['longitude'] != null
-                                          ? (result['longitude'] as num).toDouble()
-                                          : null;
+                                      final double? lat =
+                                          result['latitude'] != null
+                                              ? (result['latitude'] as num)
+                                                  .toDouble()
+                                              : null;
+                                      final double? lng =
+                                          result['longitude'] != null
+                                              ? (result['longitude'] as num)
+                                                  .toDouble()
+                                              : null;
 
                                       setState(() {
-                                        _currentAddress = result['title'] ?? _currentAddress;
+                                        _currentAddress =
+                                            result['title'] ?? _currentAddress;
                                         _fullAddress = newAddr;
                                       });
-                                      PriceHelper.currentAddress = _currentAddress;
+                                      PriceHelper.currentAddress =
+                                          _currentAddress;
                                       PriceHelper.fullAddress = _fullAddress;
 
                                       if (lat != null && lng != null) {
@@ -465,21 +473,24 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
                                         }
                                         PriceHelper.currentPosition = newPos;
                                       } else {
-                                        _geocodeAddress(
-                                            newAddr.isNotEmpty ? newAddr : _currentAddress);
+                                        _geocodeAddress(newAddr.isNotEmpty
+                                            ? newAddr
+                                            : _currentAddress);
                                       }
                                     }
                                   },
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      Icon(Icons.location_on, color: purpleColor, size: 16.sp),
+                                      Icon(Icons.location_on,
+                                          color: purpleColor, size: 16.sp),
                                       SizedBox(width: 4.w),
                                       Flexible(
                                         child: Text(
                                           _currentAddress,
                                           style: TextStyle(
-                                            fontSize: AppTypography.font(AppFontSizes.bodySmall),
+                                            fontSize: AppTypography.font(
+                                                AppFontSizes.bodySmall),
                                             fontWeight: FontWeight.w600,
                                             color: primaryTextColor,
                                           ),
@@ -496,9 +507,11 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
 
                               // ─── 2. Header Row: "Discounts" (Left) & Cart (Right) ───────────
                               Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 6.h),
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: 20.w, vertical: 6.h),
                                 child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Row(
                                       children: [
@@ -524,8 +537,8 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
                                           'Discounts',
                                           style: TextStyle(
                                             color: purpleColor,
-                                            fontSize:
-                                                AppTypography.font(AppFontSizes.displaySmall),
+                                            fontSize: AppTypography.font(
+                                                AppFontSizes.displaySmall),
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),
@@ -538,12 +551,15 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
 
                               // ─── 3. Search Bar ─────────────────────────────────────────────
                               Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 8.h),
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: 20.w, vertical: 8.h),
                                 child: Container(
-                                  padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 4.h),
+                                  padding: EdgeInsets.symmetric(
+                                      horizontal: 16.w, vertical: 4.h),
                                   decoration: BoxDecoration(
-                                    color:
-                                        isDark ? AppTheme.darkSurface : AppTheme.lightInputFill,
+                                    color: isDark
+                                        ? AppTheme.darkSurface
+                                        : AppTheme.lightInputFill,
                                     borderRadius: BorderRadius.circular(18.r),
                                     border: Border.all(color: borderColor),
                                     boxShadow: null,
@@ -557,18 +573,20 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
                                         child: TextField(
                                           controller: _searchController,
                                           onChanged: (val) {
-                                            setState(() => _searchText = val.trim());
+                                            setState(
+                                                () => _searchText = val.trim());
                                           },
                                           style: TextStyle(
                                             color: primaryTextColor,
-                                            fontSize: AppTypography.font(AppFontSizes.bodyMedium),
+                                            fontSize: AppTypography.font(
+                                                AppFontSizes.bodyMedium),
                                           ),
                                           decoration: InputDecoration(
                                             hintText: 'Search discounts...',
                                             hintStyle: TextStyle(
                                               color: mutedTextColor,
-                                              fontSize:
-                                                  AppTypography.font(AppFontSizes.bodyMedium),
+                                              fontSize: AppTypography.font(
+                                                  AppFontSizes.bodyMedium),
                                             ),
                                             border: InputBorder.none,
                                             isDense: true,
@@ -582,7 +600,8 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
                                             setState(() => _searchText = '');
                                           },
                                           child: Icon(Icons.close_rounded,
-                                              color: mutedTextColor, size: 20.sp),
+                                              color: mutedTextColor,
+                                              size: 20.sp),
                                         ),
                                     ],
                                   ),
@@ -647,15 +666,11 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: MediaQuery.of(context).size.width >= 900
                         ? 4
-                        : (MediaQuery.of(context).size.width >= 600
-                            ? 3
-                            : 2),
+                        : (MediaQuery.of(context).size.width >= 600 ? 3 : 2),
                     crossAxisSpacing: 14.w,
                     mainAxisSpacing: 16.h,
                     childAspectRatio:
-                        MediaQuery.of(context).size.width >= 600
-                            ? 0.85
-                            : 0.84,
+                        MediaQuery.of(context).size.width >= 600 ? 0.85 : 0.84,
                   ),
                   itemCount: 6,
                   itemBuilder: (context, index) =>
@@ -674,8 +689,7 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
 
                 // 2. Search Text filter
                 if (_searchText.isNotEmpty) {
-                  final name =
-                      (item['name'] ?? '').toString().toLowerCase();
+                  final name = (item['name'] ?? '').toString().toLowerCase();
                   if (!name.contains(_searchText.toLowerCase())) {
                     return false;
                   }
@@ -696,8 +710,8 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
               if (filteredItems.isEmpty) {
                 return Center(
                   child: Padding(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: 24.w, vertical: 40.h),
+                    padding:
+                        EdgeInsets.symmetric(horizontal: 24.w, vertical: 40.h),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -711,8 +725,8 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
                         Text(
                           'No Discounts Available',
                           style: TextStyle(
-                            fontSize: AppTypography.font(
-                                AppFontSizes.headlineMedium),
+                            fontSize:
+                                AppTypography.font(AppFontSizes.headlineMedium),
                             fontWeight: FontWeight.w700,
                             color: primaryTextColor,
                           ),
@@ -735,8 +749,7 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
               }
 
               return GridView.builder(
-                padding:
-                    EdgeInsets.symmetric(horizontal: 20.w, vertical: 8.h),
+                padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 8.h),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: MediaQuery.of(context).size.width >= 900
                       ? 4

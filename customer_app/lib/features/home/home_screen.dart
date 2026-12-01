@@ -2588,8 +2588,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 final data = nearby[index].value;
                 final profile =
                     data['businessProfile'] as Map<String, dynamic>?;
-                final bannerUrl =
-                    profile?['bannerUrl'] ?? profile?['logoUrl'] ?? '';
+                final bannerUrl = (profile?['coverImageUrl']
+                            ?.toString()
+                            .trim()
+                            .isNotEmpty ==
+                        true
+                    ? profile!['coverImageUrl']
+                    : profile?['bannerUrl'] ?? profile?['logoUrl'] ?? '')
+                    .toString();
                 final vendorName = profile?['businessName'] ?? 'Adamu Fishery';
 
                 return VendorRatingAndDistanceWrapper(

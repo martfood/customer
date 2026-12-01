@@ -1461,9 +1461,15 @@ class _SearchScreenState extends State<SearchScreen> {
                                       final profile = data['businessProfile']
                                           as Map<String, dynamic>?;
                                       final bannerUrl =
-                                          (profile?['bannerUrl'] ??
-                                                  profile?['logoUrl'] ??
-                                                  '')
+                                          (profile?['coverImageUrl']
+                                                          ?.toString()
+                                                          .trim()
+                                                          .isNotEmpty ==
+                                                      true
+                                                  ? profile!['coverImageUrl']
+                                                  : profile?['bannerUrl'] ??
+                                                      profile?['logoUrl'] ??
+                                                      '')
                                               .toString();
                                       final vendorName =
                                           (profile?['businessName'] ??

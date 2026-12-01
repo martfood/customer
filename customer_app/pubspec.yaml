@@ -1,6 +1,6 @@
 name: customer_app
 description: MartFood Customer Application
-version: 1.0.12+62
+version: 1.0.12+63
 publish_to: none
 
 environment:
