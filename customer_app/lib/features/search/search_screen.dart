@@ -6,12 +6,19 @@ import 'package:shared_widgets/core/theme/app_theme.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'package:shared_widgets/widgets/bottom_nav_bar.dart';
 import 'package:shared_widgets/widgets/food_card_horizontal.dart';
+import 'package:shared_widgets/widgets/food_card_vertical.dart';
+import 'package:shared_widgets/widgets/section_divider.dart';
 import 'package:shared_widgets/widgets/skeleton_loader.dart';
+import 'package:shared_widgets/widgets/vendor_promo_badge.dart';
 import '../../core/services/price_helper.dart';
+import '../../core/utils/vendor_status_helper.dart';
+import '../../core/widgets/guest_auth_prompt_sheet.dart';
+import '../home/home_screen.dart' show VendorRatingAndDistanceWrapper;
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -40,7 +47,11 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Position? _currentPosition;
   Map<String, Map<String, dynamic>> _vendorsMap = {};
+  Map<String, int> _restaurantPostCounts = {};
+  Map<String, int> _bulkPostCounts = {};
   StreamSubscription? _vendorsSubscription;
+  StreamSubscription<QuerySnapshot>? _restaurantPostsSubscription;
+  StreamSubscription<QuerySnapshot>? _bulkPostsSubscription;
   bool _vendorsLoaded = false;
 
   // Service Coverage State
@@ -131,6 +142,36 @@ class _SearchScreenState extends State<SearchScreen> {
 
     PriceHelper.locationNotifier.addListener(_onLocationChanged);
     _listenToVendors();
+    _restaurantPostsSubscription = FirebaseFirestore.instance
+        .collection('resturantPosts')
+        .snapshots()
+        .listen((snapshot) {
+      final counts = <String, int>{};
+      for (final doc in snapshot.docs) {
+        final vendorId = doc.data()['vendorId']?.toString();
+        if (vendorId != null && vendorId.isNotEmpty) {
+          counts[vendorId] = (counts[vendorId] ?? 0) + 1;
+        }
+      }
+      if (mounted) {
+        setState(() => _restaurantPostCounts = counts);
+      }
+    });
+    _bulkPostsSubscription = FirebaseFirestore.instance
+        .collection('bulkMealPosts')
+        .snapshots()
+        .listen((snapshot) {
+      final counts = <String, int>{};
+      for (final doc in snapshot.docs) {
+        final vendorId = doc.data()['vendorId']?.toString();
+        if (vendorId != null && vendorId.isNotEmpty) {
+          counts[vendorId] = (counts[vendorId] ?? 0) + 1;
+        }
+      }
+      if (mounted) {
+        setState(() => _bulkPostCounts = counts);
+      }
+    });
     _buildCombinedStream();
 
     // Subscribe to service availability settings
@@ -175,6 +216,8 @@ class _SearchScreenState extends State<SearchScreen> {
     PriceHelper.locationNotifier.removeListener(_onLocationChanged);
     _searchController.dispose();
     _vendorsSubscription?.cancel();
+    _restaurantPostsSubscription?.cancel();
+    _bulkPostsSubscription?.cancel();
     _serviceAvailabilitySubscription?.cancel();
     _addressesSubscription?.cancel();
     super.dispose();
@@ -1272,7 +1315,51 @@ class _SearchScreenState extends State<SearchScreen> {
                       }
                     });
 
-                    if (filteredItems.isEmpty) {
+                    // ── Matching Vendors for Restaurants Section ────────
+                    final List<MapEntry<String, Map<String, dynamic>>>
+                        matchingVendors = _selectedTab == 'Restaurants'
+                            ? _vendorsMap.entries.where((entry) {
+                                final vendorId = entry.key;
+                                final vData = entry.value;
+                                final vProfile = vData['businessProfile']
+                                    as Map<String, dynamic>?;
+                                if (vProfile?['status'] != 'verified') {
+                                  return false;
+                                }
+                                final postCount =
+                                    (_restaurantPostCounts[vendorId] ?? 0) +
+                                        (_bulkPostCounts[vendorId] ?? 0);
+                                if (postCount < 3) return false;
+
+                                final dist = _getDistanceToVendor(vendorId);
+                                final maxVendorDist = _hasActiveFilters
+                                    ? _selectedDistanceKm
+                                    : PriceHelper.maxDeliveryDistance;
+                                if (userPos != null &&
+                                    dist < 999990.0 &&
+                                    dist > maxVendorDist) {
+                                  return false;
+                                }
+
+                                if (_searchText.isNotEmpty) {
+                                  final query = _searchText.toLowerCase();
+                                  final vName = (vProfile?['businessName'] ??
+                                          vProfile?['restaurantName'] ??
+                                          vData['businessName'] ??
+                                          vData['restaurantName'] ??
+                                          '')
+                                      .toString()
+                                      .toLowerCase();
+                                  if (!vName.contains(query)) return false;
+                                }
+                                return true;
+                              }).toList()
+                            : [];
+
+                    matchingVendors.sort((a, b) => _getDistanceToVendor(a.key)
+                        .compareTo(_getDistanceToVendor(b.key)));
+
+                    if (filteredItems.isEmpty && matchingVendors.isEmpty) {
                       return Center(
                         child: Padding(
                           padding: EdgeInsets.symmetric(
@@ -1318,35 +1405,228 @@ class _SearchScreenState extends State<SearchScreen> {
                       );
                     }
 
-                    return GridView.builder(
-                      padding: EdgeInsets.symmetric(
-                          horizontal: 20.w, vertical: 10.h),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: MediaQuery.of(context).size.width >= 900
-                            ? 4
-                            : (MediaQuery.of(context).size.width >= 600
-                                ? 3
-                                : 2),
-                        crossAxisSpacing: 14.w,
-                        mainAxisSpacing: 10.h,
-                        childAspectRatio:
-                            MediaQuery.of(context).size.width >= 900
-                                ? 0.84
-                                : (MediaQuery.of(context).size.width >= 600
-                                    ? 0.80
-                                    : 0.75),
-                      ),
-                      itemCount: filteredItems.length,
-                      itemBuilder: (context, index) {
-                        final item = filteredItems[index];
-                        final vendorId = item['vendorId'] ?? '';
-                        return _SearchResultItem(
-                          item: item,
-                          vendorId: vendorId,
-                          vendorInfo: _vendorsMap[vendorId],
-                          currentPosition: _currentPosition,
-                        );
-                      },
+                    return CustomScrollView(
+                      slivers: [
+                        if (matchingVendors.isNotEmpty)
+                          SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                      20.w, 8.h, 20.w, 12.h),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        'Restaurants',
+                                        style: TextStyle(
+                                          fontSize: AppTypography.font(
+                                              AppFontSizes.bodyLarge + 2),
+                                          fontWeight: FontWeight.w800,
+                                          color: primaryTextColor,
+                                        ),
+                                      ),
+                                      GestureDetector(
+                                        onTap: () => context
+                                            .push('/category/restaurant'),
+                                        child: Text(
+                                          'See all',
+                                          style: TextStyle(
+                                            fontSize: AppTypography.font(
+                                                AppFontSizes.bodySmall),
+                                            fontWeight: FontWeight.w700,
+                                            color: purpleColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                SizedBox(
+                                  height:
+                                      MediaQuery.of(context).size.width >= 600
+                                          ? 208.h
+                                          : 242.h,
+                                  child: ListView.builder(
+                                    scrollDirection: Axis.horizontal,
+                                    padding:
+                                        EdgeInsets.symmetric(horizontal: 20.w),
+                                    itemCount: matchingVendors.length,
+                                    itemBuilder: (context, index) {
+                                      final vendorId =
+                                          matchingVendors[index].key;
+                                      final data = matchingVendors[index].value;
+                                      final profile = data['businessProfile']
+                                          as Map<String, dynamic>?;
+                                      final bannerUrl =
+                                          (profile?['bannerUrl'] ??
+                                                  profile?['logoUrl'] ??
+                                                  '')
+                                              .toString();
+                                      final vendorName =
+                                          (profile?['businessName'] ??
+                                                  'Restaurant')
+                                              .toString();
+
+                                      return VendorRatingAndDistanceWrapper(
+                                        vendorId: vendorId,
+                                        currentPosition: _currentPosition,
+                                        vendorData: data,
+                                        builder: (context, rating, reviewsCount,
+                                            distanceKm, deliveryFee) {
+                                          final uid = FirebaseAuth
+                                              .instance.currentUser?.uid;
+                                          return StreamBuilder<
+                                              DocumentSnapshot>(
+                                            stream: uid != null
+                                                ? FirebaseFirestore.instance
+                                                    .collection('customers')
+                                                    .doc(uid)
+                                                    .snapshots()
+                                                : const Stream.empty(),
+                                            builder: (context, favSnap) {
+                                              final custData =
+                                                  favSnap.data?.data()
+                                                      as Map<String, dynamic>?;
+                                              final favList = List<
+                                                  String>.from(custData?[
+                                                      'favoriteRestaurants'] ??
+                                                  []);
+                                              final isFav =
+                                                  favList.contains(vendorId);
+
+                                              return Padding(
+                                                padding: EdgeInsets.only(
+                                                    right: 16.w),
+                                                child: FoodCardVertical(
+                                                  title: vendorName,
+                                                  imageUrl: bannerUrl,
+                                                  rating: rating,
+                                                  reviewsCount: reviewsCount,
+                                                  distanceM: (distanceKm * 1000)
+                                                      .toInt(),
+                                                  deliveryTime: '10 - 15 min',
+                                                  isVerified: true,
+                                                  isFavorite: isFav,
+                                                  vendorData: data,
+                                                  isClosed: !VendorStatusHelper
+                                                      .isStoreOpen(data),
+                                                  badge: VendorPromoBadge(
+                                                      vendorId: vendorId),
+                                                  onTap: () => context.push(
+                                                      '/vendor/$vendorId'),
+                                                  onFavoriteTap: () async {
+                                                    if (uid == null) {
+                                                      GuestAuthPromptSheet.show(
+                                                          context);
+                                                      return;
+                                                    }
+                                                    final ref =
+                                                        FirebaseFirestore
+                                                            .instance
+                                                            .collection(
+                                                                'customers')
+                                                            .doc(uid);
+                                                    if (isFav) {
+                                                      await ref.set(
+                                                          {
+                                                            'favoriteRestaurants':
+                                                                FieldValue
+                                                                    .arrayRemove([
+                                                              vendorId
+                                                            ])
+                                                          },
+                                                          SetOptions(
+                                                              merge: true));
+                                                    } else {
+                                                      await ref.set(
+                                                          {
+                                                            'favoriteRestaurants':
+                                                                FieldValue
+                                                                    .arrayUnion([
+                                                              vendorId
+                                                            ])
+                                                          },
+                                                          SetOptions(
+                                                              merge: true));
+                                                    }
+                                                  },
+                                                ),
+                                              );
+                                            },
+                                          );
+                                        },
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (matchingVendors.isNotEmpty &&
+                            filteredItems.isNotEmpty)
+                          SliverToBoxAdapter(
+                            child: SectionDivider(
+                              margin: EdgeInsets.only(top: 14.h, bottom: 18.h),
+                            ),
+                          ),
+                        if (filteredItems.isNotEmpty) ...[
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                  20.w,
+                                  matchingVendors.isNotEmpty ? 0 : 8.h,
+                                  20.w,
+                                  10.h),
+                              child: Text(
+                                'Recommended',
+                                style: TextStyle(
+                                  fontSize: AppTypography.font(
+                                      AppFontSizes.bodyLarge + 2),
+                                  fontWeight: FontWeight.w800,
+                                  color: primaryTextColor,
+                                ),
+                              ),
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(20.w, 0, 20.w, 20.h),
+                            sliver: SliverGrid(
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount:
+                                    MediaQuery.of(context).size.width >= 900
+                                        ? 4
+                                        : (MediaQuery.of(context).size.width >=
+                                                600
+                                            ? 3
+                                            : 2),
+                                crossAxisSpacing: 14.w,
+                                mainAxisSpacing: 10.h,
+                                mainAxisExtent:
+                                    MediaQuery.of(context).size.width >= 600
+                                        ? 255.h
+                                        : 265.h,
+                              ),
+                              delegate: SliverChildBuilderDelegate(
+                                (context, index) {
+                                  final item = filteredItems[index];
+                                  final vendorId = item['vendorId'] ?? '';
+                                  return _SearchResultItem(
+                                    item: item,
+                                    vendorId: vendorId,
+                                    vendorInfo: _vendorsMap[vendorId],
+                                    currentPosition: _currentPosition,
+                                  );
+                                },
+                                childCount: filteredItems.length,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     );
                   },
                 ),

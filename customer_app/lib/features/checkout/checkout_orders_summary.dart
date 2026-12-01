@@ -585,8 +585,8 @@ class _CheckoutOrdersSummaryScreenState
         await _checkAndApplyAddress(_selectedAddress!, silentOnSuccess: true);
       } else {
         _recalculateDeliveryFee();
-      _refreshBulkSchedule();
       }
+      _refreshBulkSchedule();
     } catch (e) {
       debugPrint('Error resolving vendor details: $e');
     }
@@ -3747,8 +3747,8 @@ class _CheckoutOrdersSummaryScreenState
                               'Leave a note for the restaurant',
                               style: TextStyle(
                                 color: primaryTextColor,
-                                fontSize: AppTypography.font(
-                                    AppFontSizes.bodyMedium),
+                                fontSize:
+                                    AppTypography.font(AppFontSizes.bodyMedium),
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -3759,8 +3759,8 @@ class _CheckoutOrdersSummaryScreenState
                                   : 'Optional message to the vendor',
                               style: TextStyle(
                                 color: mutedTextColor,
-                                fontSize: AppTypography.font(
-                                    AppFontSizes.bodySmall),
+                                fontSize:
+                                    AppTypography.font(AppFontSizes.bodySmall),
                                 fontWeight: FontWeight.w600,
                               ),
                               maxLines: 1,
