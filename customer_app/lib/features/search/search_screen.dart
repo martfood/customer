@@ -1605,10 +1605,13 @@ class _SearchScreenState extends State<SearchScreen> {
                                             : 2),
                                 crossAxisSpacing: 14.w,
                                 mainAxisSpacing: 10.h,
-                                mainAxisExtent:
-                                    MediaQuery.of(context).size.width >= 600
-                                        ? 255.h
-                                        : 265.h,
+                                childAspectRatio:
+                                    MediaQuery.of(context).size.width >= 900
+                                        ? 0.84
+                                        : (MediaQuery.of(context).size.width >=
+                                                600
+                                            ? 0.80
+                                            : 0.75),
                               ),
                               delegate: SliverChildBuilderDelegate(
                                 (context, index) {

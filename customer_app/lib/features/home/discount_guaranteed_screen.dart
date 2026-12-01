@@ -742,10 +742,12 @@ class _DiscountGuaranteedScreenState extends State<DiscountGuaranteedScreen> {
                       ? 4
                       : (MediaQuery.of(context).size.width >= 600 ? 3 : 2),
                   crossAxisSpacing: 14.w,
-                  mainAxisSpacing: 12.h,
-                  mainAxisExtent: MediaQuery.of(context).size.width >= 600
-                      ? 255.h
-                      : 265.h,
+                  mainAxisSpacing: 10.h,
+                  childAspectRatio: MediaQuery.of(context).size.width >= 900
+                      ? 0.84
+                      : (MediaQuery.of(context).size.width >= 600
+                          ? 0.80
+                          : 0.75),
                 ),
                 itemCount: filteredItems.length,
                 itemBuilder: (context, index) {
