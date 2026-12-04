@@ -1688,12 +1688,12 @@ class _HomeScreenState extends State<HomeScreen> {
   String _formatHeaderAddress(String fullAddr, String fallbackTitle) {
     final cleaned = fullAddr.trim();
     if (cleaned.isEmpty) return fallbackTitle;
-    final words = cleaned
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
+    final words =
+        cleaned.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     if (words.isEmpty) return fallbackTitle;
-    return words.length <= 3 ? words.join(' ') : '${words.take(3).join(' ')}...';
+    return words.length <= 3
+        ? words.join(' ')
+        : '${words.take(3).join(' ')}...';
   }
 
   Future<void> _checkIfFarFromSelectedLocation(
@@ -1718,7 +1718,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ) /
           1000.0;
 
-      if (distKm > 5.0 && mounted && !_hasPromptedFarLocationThisSession) {
+      if (distKm > 1.0 && mounted && !_hasPromptedFarLocationThisSession) {
         _hasPromptedFarLocationThisSession = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _showFarFromLocationBottomSheet();
@@ -2767,12 +2767,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 final profile =
                     data['businessProfile'] as Map<String, dynamic>?;
                 final bannerUrl = (profile?['coverImageUrl']
-                            ?.toString()
-                            .trim()
-                            .isNotEmpty ==
-                        true
-                    ? profile!['coverImageUrl']
-                    : profile?['bannerUrl'] ?? profile?['logoUrl'] ?? '')
+                                ?.toString()
+                                .trim()
+                                .isNotEmpty ==
+                            true
+                        ? profile!['coverImageUrl']
+                        : profile?['bannerUrl'] ?? profile?['logoUrl'] ?? '')
                     .toString();
                 final vendorName = profile?['businessName'] ?? 'Adamu Fishery';
 
