@@ -67,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
   static Map<String, int> _cachedRestaurantPostCounts = {};
   static bool _hasLoadedRestaurantPostsOnce = false;
   static Map<String, int> _cachedBulkPostCounts = {};
+  static bool _hasPromptedFarLocationThisSession = false;
 
   Position? _currentPosition;
   Map<String, Map<String, dynamic>> _vendorsMap = _cachedVendorsMap;
@@ -231,8 +232,12 @@ class _HomeScreenState extends State<HomeScreen> {
               ? (data['longitude'] as num).toDouble()
               : null;
 
+          final formattedAddr = _formatHeaderAddress(
+            newAddr,
+            (data['title'] ?? '').toString(),
+          );
           setState(() {
-            _currentAddress = (data['title'] ?? '').toString();
+            _currentAddress = formattedAddr;
             _fullAddress = newAddr;
           });
           PriceHelper.currentAddress = _currentAddress;
@@ -258,6 +263,7 @@ class _HomeScreenState extends State<HomeScreen> {
               });
             }
             PriceHelper.currentPosition = newPos;
+            _checkIfFarFromSelectedLocation(lat, lng);
           } else {
             _geocodeAddress(newAddr.isNotEmpty ? newAddr : _currentAddress);
           }
@@ -1677,7 +1683,223 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ── Header ──────────────────────────────────────────────────────────────────
+  // ── Header & Address Helpers ─────────────────────────────────────────────────
+
+  String _formatHeaderAddress(String fullAddr, String fallbackTitle) {
+    final cleaned = fullAddr.trim();
+    if (cleaned.isEmpty) return fallbackTitle;
+    final words = cleaned
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return fallbackTitle;
+    return words.length <= 3 ? words.join(' ') : '${words.take(3).join(' ')}...';
+  }
+
+  Future<void> _checkIfFarFromSelectedLocation(
+      double selectedLat, double selectedLng) async {
+    if (_hasPromptedFarLocationThisSession || !mounted) return;
+    try {
+      final perm = await Geolocator.checkPermission();
+      if (perm != LocationPermission.whileInUse &&
+          perm != LocationPermission.always) {
+        return;
+      }
+      final gpsPos = await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+            desiredAccuracy: LocationAccuracy.medium,
+          ).timeout(const Duration(seconds: 5));
+
+      final distKm = Geolocator.distanceBetween(
+            gpsPos.latitude,
+            gpsPos.longitude,
+            selectedLat,
+            selectedLng,
+          ) /
+          1000.0;
+
+      if (distKm > 5.0 && mounted && !_hasPromptedFarLocationThisSession) {
+        _hasPromptedFarLocationThisSession = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showFarFromLocationBottomSheet();
+        });
+      }
+    } catch (e) {
+      debugPrint('Far-location check skipped: $e');
+    }
+  }
+
+  void _showFarFromLocationBottomSheet() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final purpleColor = AppTheme.primaryPurpleFor(isDark);
+    final surfaceColor = isDark ? AppTheme.darkSurface : Colors.white;
+    final borderColor =
+        isDark ? AppTheme.darkBorder : AppTheme.lightInputBorder;
+    final primaryTextColor = isDark ? Colors.white : const Color(0xFF15161A);
+    final mutedTextColor = AppTheme.mutedTextColorFor(isDark);
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: surfaceColor,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 24.h),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40.w,
+                  height: 4.h,
+                  decoration: BoxDecoration(
+                    color: borderColor,
+                    borderRadius: BorderRadius.circular(99.r),
+                  ),
+                ),
+                SizedBox(height: 18.h),
+                Container(
+                  width: 52.w,
+                  height: 52.w,
+                  decoration: BoxDecoration(
+                    color: purpleColor.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.location_off_outlined,
+                    color: purpleColor,
+                    size: 26.sp,
+                  ),
+                ),
+                SizedBox(height: 14.h),
+                Text(
+                  'You seem far from your selected location',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: AppTypography.font(AppFontSizes.bodyLarge + 1),
+                    fontWeight: FontWeight.w800,
+                    color: primaryTextColor,
+                  ),
+                ),
+                SizedBox(height: 8.h),
+                Text(
+                  'To see restaurants near you, update location or continue with your selected address.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: AppTypography.font(AppFontSizes.bodySmall),
+                    color: mutedTextColor,
+                    height: 1.4,
+                  ),
+                ),
+                SizedBox(height: 22.h),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      Navigator.pop(sheetContext);
+                      await _openAddressLocationPicker();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: purpleColor,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: EdgeInsets.symmetric(vertical: 14.h),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16.r),
+                      ),
+                    ),
+                    child: Text(
+                      'Change address',
+                      style: TextStyle(
+                        fontSize: AppTypography.font(AppFontSizes.bodyMedium),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(height: 10.h),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(sheetContext),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: primaryTextColor,
+                      side: BorderSide(color: borderColor),
+                      elevation: 0,
+                      padding: EdgeInsets.symmetric(vertical: 14.h),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16.r),
+                      ),
+                    ),
+                    child: Text(
+                      'Continue with selected location',
+                      style: TextStyle(
+                        fontSize: AppTypography.font(AppFontSizes.bodyMedium),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openAddressLocationPicker() async {
+    final result = await context.push('/profile/address/location');
+    if (result != null && result is Map<String, dynamic>) {
+      final newAddr = (result['address'] ?? '').toString();
+      final double? lat = result['latitude'] != null
+          ? (result['latitude'] as num).toDouble()
+          : null;
+      final double? lng = result['longitude'] != null
+          ? (result['longitude'] as num).toDouble()
+          : null;
+
+      final formattedAddr = _formatHeaderAddress(
+        newAddr,
+        (result['title'] ?? _currentAddress).toString(),
+      );
+      if (mounted) {
+        setState(() {
+          _currentAddress = formattedAddr;
+          _fullAddress = newAddr;
+        });
+      }
+      PriceHelper.currentAddress = _currentAddress;
+      PriceHelper.fullAddress = _fullAddress;
+      _validateServiceAvailability();
+
+      if (lat != null && lng != null) {
+        final newPos = Position(
+          latitude: lat,
+          longitude: lng,
+          timestamp: DateTime.now(),
+          accuracy: 0.0,
+          altitude: 0.0,
+          altitudeAccuracy: 0.0,
+          heading: 0.0,
+          headingAccuracy: 0.0,
+          speed: 0.0,
+          speedAccuracy: 0.0,
+        );
+        if (mounted) {
+          setState(() {
+            _currentPosition = newPos;
+          });
+        }
+        PriceHelper.currentPosition = newPos;
+      } else {
+        _geocodeAddress(newAddr.isNotEmpty ? newAddr : _currentAddress);
+      }
+    }
+  }
 
   String _getGreeting() {
     final hour = DateTime.now().hour;
@@ -1715,51 +1937,7 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               // Top Location Bar
               GestureDetector(
-                onTap: () async {
-                  final result =
-                      await context.push('/profile/address/location');
-                  if (result != null && result is Map<String, dynamic>) {
-                    final newAddr = result['address'] ?? '';
-                    final double? lat = result['latitude'] != null
-                        ? (result['latitude'] as num).toDouble()
-                        : null;
-                    final double? lng = result['longitude'] != null
-                        ? (result['longitude'] as num).toDouble()
-                        : null;
-
-                    setState(() {
-                      _currentAddress = result['title'] ?? _currentAddress;
-                      _fullAddress = newAddr;
-                    });
-                    PriceHelper.currentAddress = _currentAddress;
-                    PriceHelper.fullAddress = _fullAddress;
-                    _validateServiceAvailability();
-
-                    if (lat != null && lng != null) {
-                      final newPos = Position(
-                        latitude: lat,
-                        longitude: lng,
-                        timestamp: DateTime.now(),
-                        accuracy: 0.0,
-                        altitude: 0.0,
-                        altitudeAccuracy: 0.0,
-                        heading: 0.0,
-                        headingAccuracy: 0.0,
-                        speed: 0.0,
-                        speedAccuracy: 0.0,
-                      );
-                      if (mounted) {
-                        setState(() {
-                          _currentPosition = newPos;
-                        });
-                      }
-                      PriceHelper.currentPosition = newPos;
-                    } else {
-                      _geocodeAddress(
-                          newAddr.isNotEmpty ? newAddr : _currentAddress);
-                    }
-                  }
-                },
+                onTap: _openAddressLocationPicker,
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -1767,7 +1945,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     SizedBox(width: 4.w),
                     Flexible(
                       child: Text(
-                        _currentAddress,
+                        _formatHeaderAddress(_fullAddress, _currentAddress),
                         style: TextStyle(
                           fontSize: AppTypography.font(AppFontSizes.bodySmall),
                           fontWeight: FontWeight.w600,

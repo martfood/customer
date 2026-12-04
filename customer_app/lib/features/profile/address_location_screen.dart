@@ -30,7 +30,7 @@ class _AddressLocationScreenState extends State<AddressLocationScreen> {
   final _addressController = TextEditingController();
   final _labelController = TextEditingController();
   String _selectedCategory = 'Home'; // 'Home', 'Work / Office', 'Other'
-  bool _isDefault = true;
+  bool _isDefault = false;
   bool _isFetchingSuggestions = false;
 
   final _auth = FirebaseAuth.instance;
@@ -780,10 +780,8 @@ class _AddressLocationScreenState extends State<AddressLocationScreen> {
 
                         return InkWell(
                           borderRadius: BorderRadius.circular(18.r),
-                          onTap: () async {
-                            final router = GoRouter.of(context);
-                            await _setDefaultAddress(id);
-                            router.pop({
+                          onTap: () {
+                            GoRouter.of(context).pop({
                               'id': id,
                               'title': title,
                               'address': address,
@@ -848,6 +846,26 @@ class _AddressLocationScreenState extends State<AddressLocationScreen> {
                                                   fontSize: AppTypography.font(AppFontSizes.caption),
                                                   fontWeight: FontWeight.w700,
                                                   color: purple,
+                                                ),
+                                              ),
+                                            )
+                                          else
+                                            GestureDetector(
+                                              onTap: () => _setDefaultAddress(id),
+                                              child: Container(
+                                                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.transparent,
+                                                  borderRadius: BorderRadius.circular(999.r),
+                                                  border: Border.all(color: purple.withValues(alpha: 0.4)),
+                                                ),
+                                                child: Text(
+                                                  'Set Default',
+                                                  style: TextStyle(
+                                                    fontSize: AppTypography.font(AppFontSizes.caption),
+                                                    fontWeight: FontWeight.w600,
+                                                    color: purple,
+                                                  ),
                                                 ),
                                               ),
                                             ),

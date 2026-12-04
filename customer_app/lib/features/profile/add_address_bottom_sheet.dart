@@ -37,7 +37,7 @@ class _AddNewAddressSheetState extends State<_AddNewAddressSheet> {
   final _addressController = TextEditingController();
   final _labelController = TextEditingController();
   String _selectedCategory = 'Home'; // 'Home', 'Work / Office', 'Other'
-  bool _isDefault = true;
+  bool _isDefault = false;
   bool _isLoading = false;
   String? _errorMessage;
 

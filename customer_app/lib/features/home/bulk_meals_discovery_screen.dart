@@ -438,7 +438,7 @@ class _BulkMealsDiscoveryScreenState extends State<BulkMealsDiscoveryScreen> {
 
                               // Vendor's Bulk Meal Posts
                               SizedBox(
-                                height: isTablet ? 290.h : 284.h,
+                                height: isTablet ? 316.h : 312.h,
                                 child: ListView.builder(
                                   scrollDirection: Axis.horizontal,
                                   itemCount: posts.length,
@@ -447,8 +447,8 @@ class _BulkMealsDiscoveryScreenState extends State<BulkMealsDiscoveryScreen> {
                                     final data =
                                         postDoc.data() as Map<String, dynamic>;
                                     final postId = postDoc.id;
-                                    final title =
-                                        (data['name'] ?? 'Bulk Meal').toString();
+                                    final title = (data['name'] ?? 'Bulk Meal')
+                                        .toString();
                                     final photoUrl = (data['photoUrl'] ??
                                             data['imageUrl'] ??
                                             '')
@@ -495,12 +495,12 @@ class _BulkMealsDiscoveryScreenState extends State<BulkMealsDiscoveryScreen> {
                                       minBasePrice = 0.0;
                                     }
 
-                                    final String unitSummary =
-                                        optionLabels.isEmpty
-                                            ? ''
-                                            : (optionLabels.length <= 2
-                                                ? optionLabels.join(' · ')
-                                                : '${optionLabels.take(2).join(' · ')} +${optionLabels.length - 2}');
+                                    final String unitSummary = optionLabels
+                                            .isEmpty
+                                        ? ''
+                                        : (optionLabels.length <= 2
+                                            ? optionLabels.join(' · ')
+                                            : '${optionLabels.take(2).join(' · ')} +${optionLabels.length - 2}');
 
                                     final int prepDays =
                                         (data['prepDaysOverride'] as num?)

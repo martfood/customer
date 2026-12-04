@@ -1174,6 +1174,209 @@ class _CheckoutOrdersSummaryScreenState
     }
   }
 
+  Future<void> _confirmPaymentAndPlaceOrder() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please log in to complete checkout.')),
+      );
+      return;
+    }
+
+    if (_activeCheckoutItems.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your checkout is empty.')),
+      );
+      return;
+    }
+
+    if (_selectedAddress == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please select a delivery address.')),
+      );
+      return;
+    }
+
+    final paymentName =
+        _selectedPayment?['name']?.toString() ?? 'MartFood Wallet';
+    final paymentType =
+        (_selectedPayment?['type'] ?? '').toString().toLowerCase();
+
+    IconData paymentIcon = LucideIcons.wallet;
+    if (paymentType.contains('card')) {
+      paymentIcon = LucideIcons.creditCard;
+    } else if (paymentType.contains('bank') || paymentType.contains('transfer')) {
+      paymentIcon = LucideIcons.landmark;
+    } else if (paymentType.contains('someone')) {
+      paymentIcon = LucideIcons.users;
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final purpleColor = AppTheme.primaryPurpleFor(isDark);
+    final surfaceColor = isDark ? AppTheme.darkSurface : Colors.white;
+    final cardBg = isDark ? AppTheme.darkSurface : AppTheme.lightInputFill;
+    final borderColor =
+        isDark ? AppTheme.darkBorder : AppTheme.lightInputBorder;
+    final primaryTextColor = isDark ? Colors.white : const Color(0xFF15161A);
+    final mutedTextColor = AppTheme.mutedTextColorFor(isDark);
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: surfaceColor,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 24.h),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40.w,
+                  height: 4.h,
+                  decoration: BoxDecoration(
+                    color: borderColor,
+                    borderRadius: BorderRadius.circular(99.r),
+                  ),
+                ),
+                SizedBox(height: 18.h),
+                Text(
+                  'Do you want to proceed with this payment?',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: AppTypography.font(AppFontSizes.bodyLarge + 1),
+                    fontWeight: FontWeight.w800,
+                    color: primaryTextColor,
+                  ),
+                ),
+                SizedBox(height: 14.h),
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(14.w),
+                  decoration: BoxDecoration(
+                    color: cardBg,
+                    borderRadius: BorderRadius.circular(16.r),
+                    border: Border.all(color: borderColor, width: 1),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42.w,
+                        height: 42.w,
+                        decoration: BoxDecoration(
+                          color: purpleColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12.r),
+                        ),
+                        child: Icon(
+                          paymentIcon,
+                          color: purpleColor,
+                          size: 20.sp,
+                        ),
+                      ),
+                      SizedBox(width: 12.w),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Payment Method',
+                              style: TextStyle(
+                                fontSize:
+                                    AppTypography.font(AppFontSizes.caption),
+                                color: mutedTextColor,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            SizedBox(height: 2.h),
+                            Text(
+                              paymentName,
+                              style: TextStyle(
+                                fontSize:
+                                    AppTypography.font(AppFontSizes.bodyMedium),
+                                color: primaryTextColor,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        _formatCurrency(_totalPrice),
+                        style: TextStyle(
+                          fontSize:
+                              AppTypography.font(AppFontSizes.bodyMedium),
+                          color: purpleColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: 20.h),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(sheetContext, false),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: primaryTextColor,
+                          side: BorderSide(color: borderColor),
+                          elevation: 0,
+                          padding: EdgeInsets.symmetric(vertical: 14.h),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16.r),
+                          ),
+                        ),
+                        child: Text(
+                          'Cancel',
+                          style: TextStyle(
+                            fontSize:
+                                AppTypography.font(AppFontSizes.bodyMedium),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 12.w),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () => Navigator.pop(sheetContext, true),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: purpleColor,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: EdgeInsets.symmetric(vertical: 14.h),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16.r),
+                          ),
+                        ),
+                        child: Text(
+                          'Continue Payment',
+                          style: TextStyle(
+                            fontSize:
+                                AppTypography.font(AppFontSizes.bodyMedium),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (confirmed == true && mounted) {
+      await _placeOrder();
+    }
+  }
+
   Future<void> _placeOrder() async {
     final user = _auth.currentUser;
     if (user == null) {
@@ -3820,7 +4023,7 @@ class _CheckoutOrdersSummaryScreenState
                   elevation: 0,
                 ),
                 child: Text(
-                  'Proceed payment of ${_formatCurrency(_totalPrice)}',
+                  'Proceed payment of ${_formatCurrency(_subtotal)}',
                   style: TextStyle(
                     fontSize: AppTypography.font(AppFontSizes.bodyMedium),
                     fontWeight: FontWeight.w800,
@@ -4736,7 +4939,7 @@ class _CheckoutOrdersSummaryScreenState
                   : (_isAddressOutOfCoverage
                       ? () =>
                           _showOutOfCoverageBottomSheet(_selectedAddress ?? {})
-                      : _placeOrder),
+                      : _confirmPaymentAndPlaceOrder),
               style: ElevatedButton.styleFrom(
                 backgroundColor: _isAddressOutOfCoverage
                     ? const Color(0xFFDC2626)
