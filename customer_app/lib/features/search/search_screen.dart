@@ -10,12 +10,16 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'package:shared_widgets/widgets/bottom_nav_bar.dart';
+import 'package:shared_widgets/widgets/bulk_meal_card.dart';
+import 'package:shared_widgets/widgets/bulk_order_card.dart';
 import 'package:shared_widgets/widgets/food_card_horizontal.dart';
-import 'package:shared_widgets/widgets/food_card_vertical.dart';
+import 'package:shared_widgets/widgets/search_restaurant_card.dart';
 import 'package:shared_widgets/widgets/section_divider.dart';
 import 'package:shared_widgets/widgets/skeleton_loader.dart';
 import 'package:shared_widgets/widgets/vendor_promo_badge.dart';
+import 'package:shared_widgets/core/utils/meal_time_helper.dart';
 import '../../core/services/price_helper.dart';
+import '../../core/utils/bulk_schedule_helper.dart';
 import '../../core/utils/vendor_status_helper.dart';
 import '../../core/widgets/guest_auth_prompt_sheet.dart';
 import '../home/home_screen.dart' show VendorRatingAndDistanceWrapper;
@@ -69,6 +73,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   // The cached combined stream — rebuilt only when tab changes
   Stream<List<Map<String, dynamic>>>? _combinedStream;
+  late final Stream<QuerySnapshot> _bulkMealPostsStream;
 
   final List<Map<String, dynamic>> _categories = const [
     {
@@ -173,6 +178,11 @@ class _SearchScreenState extends State<SearchScreen> {
       }
     });
     _buildCombinedStream();
+    _bulkMealPostsStream = FirebaseFirestore.instance
+        .collection('bulkMealPosts')
+        .where('inStock', isEqualTo: true)
+        .where('visibleOnMenu', isEqualTo: true)
+        .snapshots();
 
     // Subscribe to service availability settings
     _serviceAvailabilitySubscription = FirebaseFirestore.instance
@@ -859,6 +869,11 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_selectedTab == tab) return;
     setState(() => _selectedTab = tab);
     _buildCombinedStream();
+    _bulkMealPostsStream = FirebaseFirestore.instance
+        .collection('bulkMealPosts')
+        .where('inStock', isEqualTo: true)
+        .where('visibleOnMenu', isEqualTo: true)
+        .snapshots();
   }
 
   Widget _buildCategoryItem({
@@ -1219,6 +1234,10 @@ class _SearchScreenState extends State<SearchScreen> {
                       if (_searchText.isNotEmpty) {
                         final name =
                             (item['name'] ?? '').toString().toLowerCase();
+                        final mealCategory =
+                            (item['mealCategory'] ?? '').toString().toLowerCase();
+                        final category =
+                            (item['category'] ?? '').toString().toLowerCase();
                         final query = _searchText.toLowerCase();
                         final vProfile =
                             vendor?['businessProfile'] as Map<String, dynamic>?;
@@ -1228,7 +1247,10 @@ class _SearchScreenState extends State<SearchScreen> {
                                 '')
                             .toString()
                             .toLowerCase();
-                        if (!name.contains(query) && !vName.contains(query)) {
+                        if (!name.contains(query) &&
+                            !mealCategory.contains(query) &&
+                            !category.contains(query) &&
+                            !vName.contains(query)) {
                           return false;
                         }
                       }
@@ -1286,8 +1308,23 @@ class _SearchScreenState extends State<SearchScreen> {
                     _dprint(
                         'After filtering: ${filteredItems.length} posts visible');
 
-                    // ── Sort results based on _sortBy mode ──────────────
+                    // ── Sort results based on search relevance & _sortBy ────
                     filteredItems.sort((a, b) {
+                      if (_searchText.isNotEmpty) {
+                        final query = _searchText.toLowerCase();
+                        final aNameMatch = (a['name'] ?? '')
+                            .toString()
+                            .toLowerCase()
+                            .contains(query);
+                        final bNameMatch = (b['name'] ?? '')
+                            .toString()
+                            .toLowerCase()
+                            .contains(query);
+                        if (aNameMatch != bNameMatch) {
+                          return aNameMatch ? -1 : 1;
+                        }
+                      }
+
                       final vendorA = _vendorsMap[a['vendorId'] ?? ''];
                       final vendorB = _vendorsMap[b['vendorId'] ?? ''];
                       final distA = _getDistanceToVendor(a['vendorId'] ?? '');
@@ -1314,6 +1351,29 @@ class _SearchScreenState extends State<SearchScreen> {
                         return distA.compareTo(distB);
                       }
                     });
+
+                    // ── Split into Scheduled Meals & Regular Items ─────────
+                    final List<Map<String, dynamic>> scheduledMeals = [];
+                    final List<Map<String, dynamic>> regularItems = [];
+                    for (final item in filteredItems) {
+                      final orderType = (item['orderType'] ?? '')
+                          .toString()
+                          .toLowerCase()
+                          .trim();
+                      final mealCategory = (item['mealCategory'] ?? '')
+                          .toString()
+                          .toLowerCase()
+                          .trim();
+                      final isScheduled = orderType == 'bulk' ||
+                          item['isBulkMeal'] == true ||
+                          mealCategory.contains('bulk') ||
+                          mealCategory.contains('schedule');
+                      if (isScheduled) {
+                        scheduledMeals.add(item);
+                      } else {
+                        regularItems.add(item);
+                      }
+                    }
 
                     // ── Matching Vendors for Restaurants Section ────────
                     final List<MapEntry<String, Map<String, dynamic>>>
@@ -1359,283 +1419,780 @@ class _SearchScreenState extends State<SearchScreen> {
                     matchingVendors.sort((a, b) => _getDistanceToVendor(a.key)
                         .compareTo(_getDistanceToVendor(b.key)));
 
-                    if (filteredItems.isEmpty && matchingVendors.isEmpty) {
-                      return Center(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                              horizontal: 24.w, vertical: 40.h),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Image.asset(
-                                'assets/emoji/sad.png',
-                                width: 120.w,
-                                height: 120.w,
-                                fit: BoxFit.contain,
-                              ),
-                              SizedBox(height: 20.h),
-                              Text(
-                                _searchText.isEmpty
-                                    ? 'No Posts Found'
-                                    : 'No Results Found',
-                                style: TextStyle(
-                                  fontSize: AppTypography.font(
-                                      AppFontSizes.bodyLarge + 2),
-                                  fontWeight: FontWeight.w800,
-                                  color: primaryTextColor,
-                                ),
-                              ),
-                              SizedBox(height: 8.h),
-                              Text(
-                                _searchText.isEmpty
-                                    ? 'There are no active food posts or items available at this time.'
-                                    : 'We couldn\'t find any matches for "$_searchText". Try checking your spelling or search for something else!',
-                                style: TextStyle(
-                                  fontSize: AppTypography.font(
-                                      AppFontSizes.bodySmall),
-                                  fontWeight: FontWeight.w500,
-                                  color: mutedTextColor,
-                                  height: 1.4,
-                                ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
+                    return StreamBuilder<QuerySnapshot>(
+                      stream: _bulkMealPostsStream,
+                      builder: (context, bulkSnapshot) {
+                        final bulkDocs = bulkSnapshot.data?.docs ?? [];
+                        final maxBulkDist = _hasActiveFilters
+                            ? _selectedDistanceKm
+                            : PriceHelper.maxDeliveryDistance;
 
-                    return CustomScrollView(
-                      slivers: [
-                        if (matchingVendors.isNotEmpty)
-                          SliverToBoxAdapter(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Padding(
-                                  padding: EdgeInsets.fromLTRB(
-                                      20.w, 8.h, 20.w, 12.h),
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        'Restaurants',
-                                        style: TextStyle(
-                                          fontSize: AppTypography.font(
-                                              AppFontSizes.bodyLarge + 2),
-                                          fontWeight: FontWeight.w800,
-                                          color: primaryTextColor,
-                                        ),
-                                      ),
-                                      GestureDetector(
-                                        onTap: () => context
-                                            .push('/category/restaurant'),
-                                        child: Text(
-                                          'See all',
-                                          style: TextStyle(
-                                            fontSize: AppTypography.font(
-                                                AppFontSizes.bodySmall),
-                                            fontWeight: FontWeight.w700,
-                                            color: purpleColor,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                        final matchingBulkOrders = bulkDocs.where((doc) {
+                          final data = doc.data() as Map<String, dynamic>;
+                          final vendorId = (data['vendorId'] ?? '').toString();
+                          if (vendorId.isEmpty) return false;
+                          final vendorInfo = _vendorsMap[vendorId];
+                          if (vendorInfo == null) return false;
+
+                          final vProfile = vendorInfo['businessProfile']
+                              as Map<String, dynamic>?;
+                          if (vProfile?['status'] != 'verified') return false;
+
+                          final bulkSettings = vendorInfo['bulkMealSettings']
+                              as Map<String, dynamic>?;
+                          final offersBulk =
+                              vendorInfo['offersBulkMeals'] == true ||
+                                  (bulkSettings?['enabled'] == true);
+                          if (!offersBulk) return false;
+
+                          final dist = _getDistanceToVendor(vendorId);
+                          if (userPos != null &&
+                              dist < 999990.0 &&
+                              dist > maxBulkDist) {
+                            return false;
+                          }
+
+                          if (_searchText.isNotEmpty) {
+                            final query = _searchText.toLowerCase();
+                            final name =
+                                (data['name'] ?? '').toString().toLowerCase();
+                            final mealCategory = (data['mealCategory'] ?? '')
+                                .toString()
+                                .toLowerCase();
+                            final category = (data['category'] ?? '')
+                                .toString()
+                                .toLowerCase();
+                            final vName = (vProfile?['businessName'] ??
+                                    vProfile?['restaurantName'] ??
+                                    vendorInfo['businessName'] ??
+                                    vendorInfo['restaurantName'] ??
+                                    '')
+                                .toString()
+                                .toLowerCase();
+                            if (!name.contains(query) &&
+                                !mealCategory.contains(query) &&
+                                !category.contains(query) &&
+                                !vName.contains(query)) {
+                              return false;
+                            }
+                          }
+                          return true;
+                        }).toList();
+
+                        matchingBulkOrders.sort((a, b) {
+                          final dataA = a.data() as Map<String, dynamic>;
+                          final dataB = b.data() as Map<String, dynamic>;
+                          if (_searchText.isNotEmpty) {
+                            final query = _searchText.toLowerCase();
+                            final aNameMatch = (dataA['name'] ?? '')
+                                .toString()
+                                .toLowerCase()
+                                .contains(query);
+                            final bNameMatch = (dataB['name'] ?? '')
+                                .toString()
+                                .toLowerCase()
+                                .contains(query);
+                            if (aNameMatch != bNameMatch) {
+                              return aNameMatch ? -1 : 1;
+                            }
+                          }
+                          final distA = _getDistanceToVendor(
+                              (dataA['vendorId'] ?? '').toString());
+                          final distB = _getDistanceToVendor(
+                              (dataB['vendorId'] ?? '').toString());
+                          return distA.compareTo(distB);
+                        });
+
+                        if (matchingVendors.isEmpty &&
+                            scheduledMeals.isEmpty &&
+                            matchingBulkOrders.isEmpty &&
+                            regularItems.isEmpty) {
+                          return Center(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: 24.w, vertical: 40.h),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Image.asset(
+                                    'assets/emoji/sad.png',
+                                    width: 120.w,
+                                    height: 120.w,
+                                    fit: BoxFit.contain,
                                   ),
-                                ),
-                                SizedBox(
-                                  height:
-                                      MediaQuery.of(context).size.width >= 600
-                                          ? 208.h
-                                          : 242.h,
-                                  child: ListView.builder(
-                                    scrollDirection: Axis.horizontal,
-                                    padding:
-                                        EdgeInsets.symmetric(horizontal: 20.w),
-                                    itemCount: matchingVendors.length,
-                                    itemBuilder: (context, index) {
-                                      final vendorId =
-                                          matchingVendors[index].key;
-                                      final data = matchingVendors[index].value;
-                                      final profile = data['businessProfile']
-                                          as Map<String, dynamic>?;
-                                      final bannerUrl =
-                                          (profile?['coverImageUrl']
-                                                          ?.toString()
-                                                          .trim()
-                                                          .isNotEmpty ==
-                                                      true
-                                                  ? profile!['coverImageUrl']
-                                                  : profile?['bannerUrl'] ??
-                                                      profile?['logoUrl'] ??
-                                                      '')
-                                              .toString();
-                                      final vendorName =
-                                          (profile?['businessName'] ??
-                                                  'Restaurant')
-                                              .toString();
+                                  SizedBox(height: 20.h),
+                                  Text(
+                                    _searchText.isEmpty
+                                        ? 'No Posts Found'
+                                        : 'No Results Found',
+                                    style: TextStyle(
+                                      fontSize: AppTypography.font(
+                                          AppFontSizes.bodyLarge + 2),
+                                      fontWeight: FontWeight.w800,
+                                      color: primaryTextColor,
+                                    ),
+                                  ),
+                                  SizedBox(height: 8.h),
+                                  Text(
+                                    _searchText.isEmpty
+                                        ? 'There are no active food posts or items available at this time.'
+                                        : 'We couldn\'t find any matches for "$_searchText". Try checking your spelling or search for something else!',
+                                    style: TextStyle(
+                                      fontSize: AppTypography.font(
+                                          AppFontSizes.bodySmall),
+                                      fontWeight: FontWeight.w500,
+                                      color: mutedTextColor,
+                                      height: 1.4,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
 
-                                      return VendorRatingAndDistanceWrapper(
-                                        vendorId: vendorId,
-                                        currentPosition: _currentPosition,
-                                        vendorData: data,
-                                        builder: (context, rating, reviewsCount,
-                                            distanceKm, deliveryFee) {
-                                          final uid = FirebaseAuth
-                                              .instance.currentUser?.uid;
-                                          return StreamBuilder<
-                                              DocumentSnapshot>(
-                                            stream: uid != null
-                                                ? FirebaseFirestore.instance
-                                                    .collection('customers')
-                                                    .doc(uid)
-                                                    .snapshots()
-                                                : const Stream.empty(),
-                                            builder: (context, favSnap) {
-                                              final custData =
-                                                  favSnap.data?.data()
+                        return CustomScrollView(
+                          slivers: [
+                            // 1. Restaurants
+                            if (matchingVendors.isNotEmpty)
+                              SliverToBoxAdapter(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                          20.w, 8.h, 20.w, 12.h),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            'Restaurants',
+                                            style: TextStyle(
+                                              fontSize: AppTypography.font(
+                                                  AppFontSizes.bodyLarge + 2),
+                                              fontWeight: FontWeight.w800,
+                                              color: primaryTextColor,
+                                            ),
+                                          ),
+                                          GestureDetector(
+                                            onTap: () => context
+                                                .push('/category/restaurant'),
+                                            child: Text(
+                                              'See all',
+                                              style: TextStyle(
+                                                fontSize: AppTypography.font(
+                                                    AppFontSizes.bodySmall),
+                                                fontWeight: FontWeight.w700,
+                                                color: purpleColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      height: isTablet ? 142.h : 132.h,
+                                      child: ListView.builder(
+                                        scrollDirection: Axis.horizontal,
+                                        padding: EdgeInsets.symmetric(
+                                            horizontal: 20.w),
+                                        itemCount: matchingVendors.length,
+                                        itemBuilder: (context, index) {
+                                          final vendorId =
+                                              matchingVendors[index].key;
+                                          final data =
+                                              matchingVendors[index].value;
+                                          final profile =
+                                              data['businessProfile']
+                                                  as Map<String, dynamic>?;
+                                          final logoUrl = (profile?['logoUrl'] ??
+                                                  profile?['profilePic'] ??
+                                                  '')
+                                              .toString();
+                                          final vendorName =
+                                              (profile?['businessName'] ??
+                                                      'Restaurant')
+                                                  .toString();
+
+                                          return VendorRatingAndDistanceWrapper(
+                                            vendorId: vendorId,
+                                            currentPosition: _currentPosition,
+                                            vendorData: data,
+                                            builder: (context,
+                                                rating,
+                                                reviewsCount,
+                                                distanceKm,
+                                                deliveryFee) {
+                                              final uid = FirebaseAuth
+                                                  .instance.currentUser?.uid;
+                                              return StreamBuilder<
+                                                  DocumentSnapshot>(
+                                                stream: uid != null
+                                                    ? FirebaseFirestore.instance
+                                                        .collection('customers')
+                                                        .doc(uid)
+                                                        .snapshots()
+                                                    : const Stream.empty(),
+                                                builder: (context, favSnap) {
+                                                  final custData = favSnap
+                                                          .data
+                                                          ?.data()
                                                       as Map<String, dynamic>?;
-                                              final favList = List<
-                                                  String>.from(custData?[
-                                                      'favoriteRestaurants'] ??
-                                                  []);
-                                              final isFav =
-                                                  favList.contains(vendorId);
+                                                  final favList =
+                                                      List<String>.from(custData?[
+                                                              'favoriteRestaurants'] ??
+                                                          []);
+                                                  final isFav = favList
+                                                      .contains(vendorId);
 
-                                              return Padding(
-                                                padding: EdgeInsets.only(
-                                                    right: 16.w),
-                                                child: FoodCardVertical(
-                                                  title: vendorName,
-                                                  imageUrl: bannerUrl,
-                                                  rating: rating,
-                                                  reviewsCount: reviewsCount,
-                                                  distanceM: (distanceKm * 1000)
-                                                      .toInt(),
-                                                  deliveryTime: '10 - 15 min',
-                                                  isVerified: true,
-                                                  isFavorite: isFav,
-                                                  vendorData: data,
-                                                  isClosed: !VendorStatusHelper
-                                                      .isStoreOpen(data),
-                                                  badge: VendorPromoBadge(
-                                                      vendorId: vendorId),
-                                                  onTap: () => context.push(
-                                                      '/vendor/$vendorId'),
-                                                  onFavoriteTap: () async {
-                                                    if (uid == null) {
-                                                      GuestAuthPromptSheet.show(
-                                                          context);
-                                                      return;
-                                                    }
-                                                    final ref =
-                                                        FirebaseFirestore
-                                                            .instance
-                                                            .collection(
-                                                                'customers')
-                                                            .doc(uid);
-                                                    if (isFav) {
-                                                      await ref.set(
-                                                          {
-                                                            'favoriteRestaurants':
-                                                                FieldValue
-                                                                    .arrayRemove([
-                                                              vendorId
-                                                            ])
-                                                          },
-                                                          SetOptions(
-                                                              merge: true));
-                                                    } else {
-                                                      await ref.set(
-                                                          {
-                                                            'favoriteRestaurants':
-                                                                FieldValue
-                                                                    .arrayUnion([
-                                                              vendorId
-                                                            ])
-                                                          },
-                                                          SetOptions(
-                                                              merge: true));
-                                                    }
-                                                  },
-                                                ),
+                                                  return Padding(
+                                                    padding: EdgeInsets.only(
+                                                        right: 16.w),
+                                                    child: Align(
+                                                      alignment:
+                                                          Alignment.topCenter,
+                                                      child:
+                                                          SearchRestaurantCard(
+                                                        title: vendorName,
+                                                        imageUrl: logoUrl,
+                                                        rating: rating,
+                                                        reviewsCount:
+                                                            reviewsCount,
+                                                        distanceM:
+                                                            (distanceKm * 1000)
+                                                                .toInt(),
+                                                        deliveryTime:
+                                                            '10 - 15 min',
+                                                        isVerified: true,
+                                                        isFavorite: isFav,
+                                                        vendorData: data,
+                                                        isClosed:
+                                                            !VendorStatusHelper
+                                                                .isStoreOpen(
+                                                                    data),
+                                                        badge: VendorPromoBadge(
+                                                            vendorId: vendorId),
+                                                        onTap: () =>
+                                                            context.push(
+                                                                '/vendor/$vendorId'),
+                                                        onFavoriteTap:
+                                                            () async {
+                                                          if (uid == null) {
+                                                            GuestAuthPromptSheet
+                                                                .show(context);
+                                                            return;
+                                                          }
+                                                          final ref =
+                                                              FirebaseFirestore
+                                                                  .instance
+                                                                  .collection(
+                                                                      'customers')
+                                                                  .doc(uid);
+                                                          if (isFav) {
+                                                            await ref.set({
+                                                              'favoriteRestaurants':
+                                                                  FieldValue
+                                                                      .arrayRemove([
+                                                                vendorId
+                                                              ])
+                                                            },
+                                                                SetOptions(
+                                                                    merge:
+                                                                        true));
+                                                          } else {
+                                                            await ref.set({
+                                                              'favoriteRestaurants':
+                                                                  FieldValue
+                                                                      .arrayUnion([
+                                                                vendorId
+                                                              ])
+                                                            },
+                                                                SetOptions(
+                                                                    merge:
+                                                                        true));
+                                                          }
+                                                        },
+                                                      ),
+                                                    ),
+                                                  );
+                                                },
                                               );
                                             },
                                           );
                                         },
-                                      );
-                                    },
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                            // 2. Schedule Meal
+                            if (scheduledMeals.isNotEmpty) ...[
+                              if (matchingVendors.isNotEmpty)
+                                SliverToBoxAdapter(
+                                  child: SectionDivider(
+                                    margin: EdgeInsets.only(
+                                        top: 14.h, bottom: 18.h),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                        if (matchingVendors.isNotEmpty &&
-                            filteredItems.isNotEmpty)
-                          SliverToBoxAdapter(
-                            child: SectionDivider(
-                              margin: EdgeInsets.only(top: 14.h, bottom: 18.h),
-                            ),
-                          ),
-                        if (filteredItems.isNotEmpty) ...[
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                  20.w,
-                                  matchingVendors.isNotEmpty ? 0 : 8.h,
-                                  20.w,
-                                  10.h),
-                              child: Text(
-                                'Recommended',
-                                style: TextStyle(
-                                  fontSize: AppTypography.font(
-                                      AppFontSizes.bodyLarge + 2),
-                                  fontWeight: FontWeight.w800,
-                                  color: primaryTextColor,
+                              SliverToBoxAdapter(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                          20.w,
+                                          matchingVendors.isNotEmpty ? 0 : 8.h,
+                                          20.w,
+                                          12.h),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            'Schedule Meal',
+                                            style: TextStyle(
+                                              fontSize: AppTypography.font(
+                                                  AppFontSizes.bodyLarge + 2),
+                                              fontWeight: FontWeight.w800,
+                                              color: primaryTextColor,
+                                            ),
+                                          ),
+                                          GestureDetector(
+                                            onTap: () =>
+                                                context.push('/schedule-meal'),
+                                            child: Text(
+                                              'See all',
+                                              style: TextStyle(
+                                                fontSize: AppTypography.font(
+                                                    AppFontSizes.bodySmall),
+                                                fontWeight: FontWeight.w700,
+                                                color: purpleColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      height: isTablet ? 332.h : 330.h,
+                                      child: ListView.builder(
+                                        scrollDirection: Axis.horizontal,
+                                        padding: EdgeInsets.symmetric(
+                                            horizontal: 20.w),
+                                        itemCount: scheduledMeals.length,
+                                        itemBuilder: (context, index) {
+                                          final data = scheduledMeals[index];
+                                          final title = (data['name'] ??
+                                                  'Scheduled Order Item')
+                                              .toString();
+                                          final photoUrl = (data['photoUrl'] ??
+                                                  data['imageUrl'] ??
+                                                  '')
+                                              .toString();
+                                          final price =
+                                              (data['basePrice'] ?? 0)
+                                                  .toDouble();
+                                          final promoPriceVal =
+                                              (data['promoPrice'] ?? 0)
+                                                  .toDouble();
+                                          final vendorId =
+                                              (data['vendorId'] ?? '')
+                                                  .toString();
+                                          final vendorInfo =
+                                              _vendorsMap[vendorId];
+                                          final profile =
+                                              vendorInfo?['businessProfile']
+                                                  as Map<String, dynamic>?;
+                                          final vName =
+                                              (profile?['businessName'] ??
+                                                      vendorInfo?[
+                                                          'businessName'] ??
+                                                      '')
+                                                  .toString();
+
+                                          final rawOrderStart =
+                                              data['orderStartTime'] ??
+                                                  data['orderStarttime'];
+                                          final rawOrderClose =
+                                              data['orderEndTime'] ??
+                                                  data['orderClosetime'] ??
+                                                  data['orderTimeClose'];
+                                          final rawDeliveryStart =
+                                              data['deliveryStartTime'] ??
+                                                  data['deliveryStarttime'];
+                                          final rawDeliveryClose =
+                                              data['deliveryEndTime'] ??
+                                                  data['deliveryClosetime'];
+
+                                          final orderWindow =
+                                              MealTimeHelper.formatTimeWindow(
+                                            rawOrderStart?.toString(),
+                                            rawOrderClose?.toString(),
+                                          );
+                                          final deliveryWindow =
+                                              MealTimeHelper.formatTimeWindow(
+                                            rawDeliveryStart?.toString(),
+                                            rawDeliveryClose?.toString(),
+                                          );
+
+                                          final rawClosesText =
+                                              (data['orderClosesText'] ?? '')
+                                                  .toString()
+                                                  .trim();
+                                          final orderClosesText =
+                                              rawClosesText.isNotEmpty
+                                                  ? rawClosesText
+                                                  : MealTimeHelper
+                                                      .calculateOrderClosesText(
+                                                      startTimeStr:
+                                                          rawOrderStart
+                                                              ?.toString(),
+                                                      closeTimeStr:
+                                                          rawOrderClose
+                                                              ?.toString(),
+                                                      deliveryStartTimeStr:
+                                                          rawDeliveryStart
+                                                              ?.toString(),
+                                                      deliveryEndTimeStr:
+                                                          rawDeliveryClose
+                                                              ?.toString(),
+                                                      orderWindowStr:
+                                                          orderWindow,
+                                                      deliveryWindowStr:
+                                                          deliveryWindow,
+                                                    );
+
+                                          return Padding(
+                                            padding:
+                                                EdgeInsets.only(right: 16.w),
+                                            child: BulkMealCard(
+                                              title: title,
+                                              vendorName: vName.isNotEmpty
+                                                  ? vName
+                                                  : null,
+                                              isVerified: true,
+                                              vendorData: vendorInfo,
+                                              imageUrl: photoUrl,
+                                              height: 313.h,
+                                              price: price > 0
+                                                  ? PriceHelper.applyMarkup(
+                                                      price,
+                                                      data['sourceCollection'])
+                                                  : 0,
+                                              promoPrice: promoPriceVal > 0
+                                                  ? PriceHelper.applyMarkup(
+                                                      promoPriceVal,
+                                                      data['sourceCollection'])
+                                                  : null,
+                                              orderTimeWindow: orderWindow,
+                                              deliveryTimeWindow:
+                                                  deliveryWindow,
+                                              orderClosesText: orderClosesText,
+                                              orderStartTime:
+                                                  rawOrderStart?.toString(),
+                                              orderCloseTime:
+                                                  rawOrderClose?.toString(),
+                                              deliveryStartTime:
+                                                  rawDeliveryStart?.toString(),
+                                              deliveryEndTime:
+                                                  rawDeliveryClose?.toString(),
+                                              isClosed: !_isVendorOpen(
+                                                  vendorInfo?[
+                                                      'operatingHours']),
+                                              onTap: () => context.push(
+                                                '/food-details/$title',
+                                                extra: {
+                                                  'vendorId': vendorId,
+                                                  'docId': data['id'],
+                                                  'sourceCollection':
+                                                      data['sourceCollection'],
+                                                },
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ),
-                          ),
-                          SliverPadding(
-                            padding: EdgeInsets.fromLTRB(20.w, 0, 20.w, 20.h),
-                            sliver: SliverGrid(
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount:
-                                    MediaQuery.of(context).size.width >= 900
-                                        ? 4
-                                        : (MediaQuery.of(context).size.width >=
-                                                600
-                                            ? 3
-                                            : 2),
-                                crossAxisSpacing: 14.w,
-                                mainAxisSpacing: 10.h,
-                                childAspectRatio:
-                                    MediaQuery.of(context).size.width >= 900
-                                        ? 0.84
-                                        : (MediaQuery.of(context).size.width >=
-                                                600
-                                            ? 0.80
-                                            : 0.75),
+                            ],
+
+                            // 3. Bulk Meals
+                            if (matchingBulkOrders.isNotEmpty) ...[
+                              if (matchingVendors.isNotEmpty ||
+                                  scheduledMeals.isNotEmpty)
+                                SliverToBoxAdapter(
+                                  child: SectionDivider(
+                                    margin: EdgeInsets.only(
+                                        top: 14.h, bottom: 18.h),
+                                  ),
+                                ),
+                              SliverToBoxAdapter(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                          20.w,
+                                          (matchingVendors.isNotEmpty ||
+                                                  scheduledMeals.isNotEmpty)
+                                              ? 0
+                                              : 8.h,
+                                          20.w,
+                                          12.h),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            'Bulk Meals',
+                                            style: TextStyle(
+                                              fontSize: AppTypography.font(
+                                                  AppFontSizes.bodyLarge + 2),
+                                              fontWeight: FontWeight.w800,
+                                              color: primaryTextColor,
+                                            ),
+                                          ),
+                                          GestureDetector(
+                                            onTap: () =>
+                                                context.push('/bulk-meals'),
+                                            child: Text(
+                                              'See all',
+                                              style: TextStyle(
+                                                fontSize: AppTypography.font(
+                                                    AppFontSizes.bodySmall),
+                                                fontWeight: FontWeight.w700,
+                                                color: purpleColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      height: isTablet ? 300.h : 292.h,
+                                      child: ListView.builder(
+                                        scrollDirection: Axis.horizontal,
+                                        padding: EdgeInsets.symmetric(
+                                            horizontal: 20.w),
+                                        itemCount: matchingBulkOrders.length,
+                                        itemBuilder: (context, index) {
+                                          final doc = matchingBulkOrders[index];
+                                          final data = doc.data()
+                                              as Map<String, dynamic>;
+                                          final postId = doc.id;
+                                          final vendorId =
+                                              (data['vendorId'] ?? '')
+                                                  .toString();
+                                          final vendorInfo =
+                                              _vendorsMap[vendorId];
+                                          final profile =
+                                              vendorInfo?['businessProfile']
+                                                  as Map<String, dynamic>?;
+                                          final vName =
+                                              (profile?['businessName'] ??
+                                                      vendorInfo?[
+                                                          'businessName'] ??
+                                                      data['vendorName'] ??
+                                                      '')
+                                                  .toString();
+
+                                          final title =
+                                              (data['name'] ?? 'Bulk Meal')
+                                                  .toString();
+                                          final photoUrl = (data['photoUrl'] ??
+                                                  data['imageUrl'] ??
+                                                  '')
+                                              .toString();
+
+                                          final rawOptions =
+                                              data['quantityOptions']
+                                                      as List<dynamic>? ??
+                                                  const [];
+                                          double minBasePrice = double.infinity;
+                                          double? minPromoPrice;
+                                          final List<String> optionLabels = [];
+
+                                          for (final rawOpt in rawOptions) {
+                                            if (rawOpt is! Map) continue;
+                                            final opt =
+                                                Map<String, dynamic>.from(
+                                                    rawOpt);
+                                            final label = (opt['label'] ??
+                                                    opt['unit'] ??
+                                                    '')
+                                                .toString()
+                                                .trim();
+                                            if (label.isNotEmpty) {
+                                              optionLabels.add(label);
+                                            }
+
+                                            final rawPrice =
+                                                (opt['price'] as num?)
+                                                        ?.toDouble() ??
+                                                    0.0;
+                                            if (rawPrice <= 0) continue;
+                                            final markedPrice =
+                                                PriceHelper.applyBulkMarkup(
+                                                    rawPrice);
+                                            final rawPromo =
+                                                (opt['promoPrice'] as num?)
+                                                    ?.toDouble();
+                                            final markedPromo = (rawPromo !=
+                                                        null &&
+                                                    rawPromo > 0)
+                                                ? PriceHelper.applyBulkMarkup(
+                                                    rawPromo)
+                                                : null;
+
+                                            if (markedPrice < minBasePrice) {
+                                              minBasePrice = markedPrice;
+                                              minPromoPrice = markedPromo;
+                                            }
+                                          }
+
+                                          if (minBasePrice == double.infinity) {
+                                            minBasePrice = 0.0;
+                                          }
+
+                                          final String unitSummary =
+                                              optionLabels.isEmpty
+                                                  ? ''
+                                                  : (optionLabels.length <= 2
+                                                      ? optionLabels.join(' · ')
+                                                      : '${optionLabels.take(2).join(' · ')} +${optionLabels.length - 2}');
+
+                                          final bulkSettings =
+                                              vendorInfo?['bulkMealSettings']
+                                                  as Map<String, dynamic>?;
+                                          final int prepDays =
+                                              (data['prepDaysOverride'] as num?)
+                                                      ?.toInt() ??
+                                                  (bulkSettings?[
+                                                          'defaultPrepDays']
+                                                      as num?)?.toInt() ??
+                                                  1;
+
+                                          return Padding(
+                                            padding:
+                                                EdgeInsets.only(right: 16.w),
+                                            child: BulkOrderCard(
+                                              title: title,
+                                              imageUrl: photoUrl,
+                                              startingPrice: minBasePrice,
+                                              promoStartingPrice: minPromoPrice,
+                                              vendorName: vName.isNotEmpty
+                                                  ? vName
+                                                  : null,
+                                              isVerified: true,
+                                              vendorData: vendorInfo,
+                                              unitSummary: unitSummary,
+                                              leadTimeLabel: BulkScheduleHelper
+                                                  .formatLeadTimeLabel(
+                                                      prepDays),
+                                              isClosed: !_isVendorOpen(
+                                                  vendorInfo?[
+                                                      'operatingHours']),
+                                              onTap: () => context.push(
+                                                '/bulk-meal-details/$postId',
+                                                extra: {
+                                                  'postId': postId,
+                                                  'vendorId': vendorId,
+                                                },
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                              delegate: SliverChildBuilderDelegate(
-                                (context, index) {
-                                  final item = filteredItems[index];
-                                  final vendorId = item['vendorId'] ?? '';
-                                  return _SearchResultItem(
-                                    item: item,
-                                    vendorId: vendorId,
-                                    vendorInfo: _vendorsMap[vendorId],
-                                    currentPosition: _currentPosition,
-                                  );
-                                },
-                                childCount: filteredItems.length,
+                            ],
+
+                            // 4. Recommended
+                            if (regularItems.isNotEmpty) ...[
+                              if (matchingVendors.isNotEmpty ||
+                                  scheduledMeals.isNotEmpty ||
+                                  matchingBulkOrders.isNotEmpty)
+                                SliverToBoxAdapter(
+                                  child: SectionDivider(
+                                    margin: EdgeInsets.only(
+                                        top: 14.h, bottom: 18.h),
+                                  ),
+                                ),
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                      20.w,
+                                      (matchingVendors.isNotEmpty ||
+                                              scheduledMeals.isNotEmpty ||
+                                              matchingBulkOrders.isNotEmpty)
+                                          ? 0
+                                          : 8.h,
+                                      20.w,
+                                      10.h),
+                                  child: Text(
+                                    'Recommended',
+                                    style: TextStyle(
+                                      fontSize: AppTypography.font(
+                                          AppFontSizes.bodyLarge + 2),
+                                      fontWeight: FontWeight.w800,
+                                      color: primaryTextColor,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                        ],
-                      ],
+                              SliverPadding(
+                                padding:
+                                    EdgeInsets.fromLTRB(20.w, 0, 20.w, 20.h),
+                                sliver: SliverGrid(
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount:
+                                        MediaQuery.of(context).size.width >= 900
+                                            ? 4
+                                            : (MediaQuery.of(context)
+                                                        .size
+                                                        .width >=
+                                                    600
+                                                ? 3
+                                                : 2),
+                                    crossAxisSpacing: 14.w,
+                                    mainAxisSpacing: 10.h,
+                                    childAspectRatio:
+                                        MediaQuery.of(context).size.width >= 900
+                                            ? 0.84
+                                            : (MediaQuery.of(context)
+                                                        .size
+                                                        .width >=
+                                                    600
+                                                ? 0.80
+                                                : 0.75),
+                                  ),
+                                  delegate: SliverChildBuilderDelegate(
+                                    (context, index) {
+                                      final item = regularItems[index];
+                                      final vendorId = item['vendorId'] ?? '';
+                                      return _SearchResultItem(
+                                        item: item,
+                                        vendorId: vendorId,
+                                        vendorInfo: _vendorsMap[vendorId],
+                                        currentPosition: _currentPosition,
+                                      );
+                                    },
+                                    childCount: regularItems.length,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        );
+                      },
                     );
                   },
                 ),

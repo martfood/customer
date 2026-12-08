@@ -12,7 +12,9 @@ import '../../core/widgets/guest_auth_prompt_sheet.dart';
 import '../../core/utils/vendor_status_helper.dart';
 
 class MyCartScreen extends StatefulWidget {
-  const MyCartScreen({super.key});
+  final bool embedded;
+
+  const MyCartScreen({super.key, this.embedded = false});
 
   @override
   State<MyCartScreen> createState() => _MyCartScreenState();
@@ -285,6 +287,16 @@ class _MyCartScreenState extends State<MyCartScreen> {
     final user = _auth.currentUser;
 
     if (user == null) {
+      const guestBody = GuestPlaceholderView(
+        icon: LucideIcons.shoppingBag,
+        title: 'Sign In to View Cart',
+        subtitle:
+            'Sign in or register an account to add items and view your cart.',
+        primaryButtonText: 'Sign In',
+      );
+      if (widget.embedded) {
+        return guestBody;
+      }
       return Scaffold(
         backgroundColor: backgroundColor,
         appBar: AppBar(
@@ -318,14 +330,83 @@ class _MyCartScreenState extends State<MyCartScreen> {
             ),
           ),
         ),
-        body: const GuestPlaceholderView(
-          icon: LucideIcons.shoppingBag,
-          title: 'Sign In to View Cart',
-          subtitle:
-              'Sign in or register an account to add items and view your cart.',
-          primaryButtonText: 'Sign In',
-        ),
+        body: guestBody,
       );
+    }
+
+    final cartBody = StreamBuilder<QuerySnapshot>(
+      stream: _firestore
+          .collection('customers')
+          .doc(user.uid)
+          .collection('cart')
+          .orderBy('addedAt', descending: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        return StreamBuilder<QuerySnapshot>(
+          stream: _firestore
+              .collection('customers')
+              .doc(user.uid)
+              .collection('bulkCart')
+              .snapshots(),
+          builder: (context, bulkSnapshot) {
+            final regularCount = (snapshot.data?.docs ?? []).fold<int>(
+              0,
+              (acc, d) =>
+                  acc +
+                  (((d.data() as Map<String, dynamic>)['quantity'] ?? 1)
+                          as num)
+                      .toInt(),
+            );
+            final bulkCount = (bulkSnapshot.data?.docs ?? []).fold<int>(
+              0,
+              (acc, d) =>
+                  acc +
+                  (((d.data() as Map<String, dynamic>)['quantity'] ?? 1)
+                          as num)
+                      .toInt(),
+            );
+
+            return Column(
+              children: [
+                _buildSegmentedCartToggle(
+                  isDark: isDark,
+                  surfaceColor: surfaceColor,
+                  borderColor: borderColor,
+                  purpleColor: purpleColor,
+                  primaryTextColor: primaryTextColor,
+                  regularCount: regularCount,
+                  bulkCount: bulkCount,
+                ),
+                Expanded(
+                  child: _selectedTab == 1
+                      ? _buildBulkMealsTab(
+                          context: context,
+                          bulkSnapshot: bulkSnapshot,
+                          isDark: isDark,
+                          surfaceColor: surfaceColor,
+                          borderColor: borderColor,
+                          purpleColor: purpleColor,
+                          primaryTextColor: primaryTextColor,
+                        )
+                      : _buildRegularCartContent(
+                          context: context,
+                          snapshot: snapshot,
+                          isDark: isDark,
+                          surfaceColor: surfaceColor,
+                          borderColor: borderColor,
+                          purpleColor: purpleColor,
+                          primaryTextColor: primaryTextColor,
+                        ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (widget.embedded) {
+      return cartBody;
     }
 
     return Scaffold(
@@ -361,76 +442,7 @@ class _MyCartScreenState extends State<MyCartScreen> {
           ),
         ),
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: _firestore
-            .collection('customers')
-            .doc(user.uid)
-            .collection('cart')
-            .orderBy('addedAt', descending: true)
-            .snapshots(),
-        builder: (context, snapshot) {
-          return StreamBuilder<QuerySnapshot>(
-            stream: _firestore
-                .collection('customers')
-                .doc(user.uid)
-                .collection('bulkCart')
-                .snapshots(),
-            builder: (context, bulkSnapshot) {
-              final regularCount = (snapshot.data?.docs ?? []).fold<int>(
-                0,
-                (acc, d) =>
-                    acc +
-                    (((d.data() as Map<String, dynamic>)['quantity'] ?? 1)
-                            as num)
-                        .toInt(),
-              );
-              final bulkCount = (bulkSnapshot.data?.docs ?? []).fold<int>(
-                0,
-                (acc, d) =>
-                    acc +
-                    (((d.data() as Map<String, dynamic>)['quantity'] ?? 1)
-                            as num)
-                        .toInt(),
-              );
-
-              return Column(
-                children: [
-                  _buildSegmentedCartToggle(
-                    isDark: isDark,
-                    surfaceColor: surfaceColor,
-                    borderColor: borderColor,
-                    purpleColor: purpleColor,
-                    primaryTextColor: primaryTextColor,
-                    regularCount: regularCount,
-                    bulkCount: bulkCount,
-                  ),
-                  Expanded(
-                    child: _selectedTab == 1
-                        ? _buildBulkMealsTab(
-                            context: context,
-                            bulkSnapshot: bulkSnapshot,
-                            isDark: isDark,
-                            surfaceColor: surfaceColor,
-                            borderColor: borderColor,
-                            purpleColor: purpleColor,
-                            primaryTextColor: primaryTextColor,
-                          )
-                        : _buildRegularCartContent(
-                            context: context,
-                            snapshot: snapshot,
-                            isDark: isDark,
-                            surfaceColor: surfaceColor,
-                            borderColor: borderColor,
-                            purpleColor: purpleColor,
-                            primaryTextColor: primaryTextColor,
-                          ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
-      ),
+      body: cartBody,
     );
   }
 

@@ -2021,9 +2021,21 @@ class _HomeScreenState extends State<HomeScreen> {
               .snapshots()
           : const Stream.empty(),
       builder: (context, snapshot) {
-        final cartCount = snapshot.data?.docs.length ?? 0;
+        final regularCount = snapshot.data?.docs.length ?? 0;
 
-        return Stack(
+        return StreamBuilder<QuerySnapshot>(
+          stream: user != null
+              ? FirebaseFirestore.instance
+                  .collection('customers')
+                  .doc(user.uid)
+                  .collection('bulkCart')
+                  .snapshots()
+              : const Stream.empty(),
+          builder: (context, bulkSnapshot) {
+            final bulkCount = bulkSnapshot.data?.docs.length ?? 0;
+            final cartCount = regularCount + bulkCount;
+
+            return Stack(
           clipBehavior: Clip.none,
           children: [
             InkWell(
@@ -2066,6 +2078,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
           ],
+        );
+          },
         );
       },
     );

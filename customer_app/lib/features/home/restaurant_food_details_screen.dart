@@ -1886,6 +1886,11 @@ class _RestaurantFoodDetailsScreenState
                               'id': widget.title,
                               'title': widget.title,
                               'price': _basePrice + choicesExtra + addOnsExtra,
+                              if (_originalBasePrice != null &&
+                                  _originalBasePrice! > _basePrice)
+                                'originalPrice': _originalBasePrice! +
+                                    choicesExtra +
+                                    addOnsExtra,
                               'basePrice': _basePriceRaw +
                                   choicesRawExtra +
                                   addOnsRawExtra,

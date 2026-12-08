@@ -1096,6 +1096,25 @@ class _CheckoutOrdersSummaryScreenState
                 ((item['quantity'] ?? 1) as int)),
       );
 
+  double get _itemPromoSavings => _activeCheckoutItems.fold(
+        0.0,
+        (acc, item) {
+          final qty = (item['quantity'] ?? 1) as int;
+          final unitPrice = _toDouble(item['price']);
+          double? originalUnit;
+          if (item['originalPrice'] != null) {
+            originalUnit = _toDouble(item['originalPrice']);
+          } else if (item['orderCategory'] == 'bulk_meal' ||
+              widget.isBulkMode) {
+            originalUnit = _toDouble(item['basePrice']);
+          }
+          if (originalUnit != null && originalUnit > unitPrice && unitPrice > 0) {
+            return acc + ((originalUnit - unitPrice) * qty);
+          }
+          return acc;
+        },
+      );
+
   double get _discountAmount {
     if (_selectedPromo == null) return 0.0;
     final percent = _toDouble(_selectedPromo!['discountPercentage']);
@@ -4230,6 +4249,140 @@ class _CheckoutOrdersSummaryScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Vendor Section
+                Text(
+                  'Vendor',
+                  style: TextStyle(
+                    color: primaryTextColor,
+                    fontSize: AppTypography.font(AppFontSizes.bodyLarge),
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                SizedBox(height: 12.h),
+                StreamBuilder<QuerySnapshot>(
+                  stream: (_vendorId != null && _vendorId!.isNotEmpty)
+                      ? FirebaseFirestore.instance
+                          .collection('vendors')
+                          .doc(_vendorId)
+                          .collection('reviews')
+                          .snapshots()
+                      : const Stream.empty(),
+                  builder: (context, reviewSnap) {
+                    final docs = reviewSnap.data?.docs ?? [];
+                    double avgRating = 0.0;
+                    if (docs.isNotEmpty) {
+                      final totalStars = docs.fold<double>(
+                        0.0,
+                        (acc, doc) {
+                          final rData = doc.data() as Map<String, dynamic>?;
+                          return acc +
+                              ((rData?['rating'] as num?)?.toDouble() ?? 0.0);
+                        },
+                      );
+                      avgRating = totalStars / docs.length;
+                    }
+                    final reviewsCount = docs.length;
+
+                    return Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(999.r),
+                          child: _vendorAvatarUrl.isNotEmpty
+                              ? CachedNetworkImage(
+                                  imageUrl: _vendorAvatarUrl,
+                                  width: 44.w,
+                                  height: 44.w,
+                                  fit: BoxFit.cover,
+                                  placeholder: (_, __) => Container(
+                                    width: 44.w,
+                                    height: 44.w,
+                                    color: isDark
+                                        ? Colors.grey[850]
+                                        : const Color(0xFFF3F4F6),
+                                  ),
+                                  errorWidget: (_, __, ___) => Container(
+                                    width: 44.w,
+                                    height: 44.w,
+                                    color: purpleColor.withValues(alpha: 0.12),
+                                    child: Icon(
+                                      LucideIcons.store,
+                                      color: purpleColor,
+                                      size: 20.sp,
+                                    ),
+                                  ),
+                                )
+                              : Container(
+                                  width: 44.w,
+                                  height: 44.w,
+                                  decoration: BoxDecoration(
+                                    color: purpleColor.withValues(alpha: 0.12),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    LucideIcons.store,
+                                    color: purpleColor,
+                                    size: 20.sp,
+                                  ),
+                                ),
+                        ),
+                        SizedBox(width: 12.w),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _restaurantName,
+                                style: TextStyle(
+                                  color: primaryTextColor,
+                                  fontSize: AppTypography.font(
+                                      AppFontSizes.bodyMedium),
+                                  fontWeight: FontWeight.w800,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              SizedBox(height: 3.h),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.star_rounded,
+                                    color: const Color(0xFFF59E0B),
+                                    size: 15.sp,
+                                  ),
+                                  SizedBox(width: 4.w),
+                                  Text(
+                                    avgRating.toStringAsFixed(1),
+                                    style: TextStyle(
+                                      color: primaryTextColor,
+                                      fontSize: AppTypography.font(
+                                          AppFontSizes.caption),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  SizedBox(width: 4.w),
+                                  Text(
+                                    '($reviewsCount ${reviewsCount == 1 ? 'Review' : 'Reviews'})',
+                                    style: TextStyle(
+                                      color: mutedTextColor,
+                                      fontSize: AppTypography.font(
+                                          AppFontSizes.caption),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                SectionDivider(
+                  margin: EdgeInsets.only(
+                      left: -20.w, right: -20.w, top: 16.h, bottom: 16.h),
+                ),
+
                 // Deliver to Section
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -4239,7 +4392,7 @@ class _CheckoutOrdersSummaryScreenState
                       style: TextStyle(
                         color: primaryTextColor,
                         fontSize: AppTypography.font(AppFontSizes.bodyLarge),
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
                     if (_isCheckingCoverage)
@@ -4451,8 +4604,8 @@ class _CheckoutOrdersSummaryScreenState
                             style: TextStyle(
                               color: primaryTextColor,
                               fontSize:
-                                  AppTypography.font(AppFontSizes.bodyMedium),
-                              fontWeight: FontWeight.w800,
+                                  AppTypography.font(AppFontSizes.bodyLarge),
+                              fontWeight: FontWeight.w900,
                             ),
                           ),
                           SizedBox(height: 4.h),
@@ -4500,145 +4653,16 @@ class _CheckoutOrdersSummaryScreenState
                       left: -20.w, right: -20.w, top: 16.h, bottom: 16.h),
                 ),
 
-                // Payment Method Card
-                InkWell(
-                  onTap: _showChoosePaymentMethodBottomSheet,
-                  borderRadius: BorderRadius.circular(16.r),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 4.h),
-                    child: Row(
-                      children: [
-                        Icon(
-                          LucideIcons.creditCard,
-                          color: primaryTextColor,
-                          size: 22.sp,
-                        ),
-                        SizedBox(width: 14.w),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Payment Method',
-                                style: TextStyle(
-                                  color: primaryTextColor,
-                                  fontSize: AppTypography.font(
-                                      AppFontSizes.bodyMedium),
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              if (paymentName.isNotEmpty) ...[
-                                SizedBox(height: 2.h),
-                                Text(
-                                  paymentName,
-                                  style: TextStyle(
-                                    color: mutedTextColor,
-                                    fontSize: AppTypography.font(
-                                        AppFontSizes.caption),
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          LucideIcons.chevronRight,
-                          color: mutedTextColor,
-                          size: 20.sp,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // Privacy Toggle when Have Someone Pay is active
-                if (_selectedPayment?['type'] == 'someone') ...[
-                  SizedBox(height: 12.h),
-                  Container(
-                    width: double.infinity,
-                    padding:
-                        EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? AppTheme.darkSurface
-                          : AppTheme.lightInputFill,
-                      borderRadius: BorderRadius.circular(16.r),
-                      border: Border.all(color: borderColor, width: 1),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: EdgeInsets.all(8.w),
-                          decoration: BoxDecoration(
-                            color: purpleColor.withValues(alpha: 0.1),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            _hideOrderDetailsForSomeone
-                                ? LucideIcons.eyeOff
-                                : LucideIcons.eye,
-                            color: purpleColor,
-                            size: 18.sp,
-                          ),
-                        ),
-                        SizedBox(width: 12.w),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Hide order details',
-                                style: TextStyle(
-                                  color: primaryTextColor,
-                                  fontSize: AppTypography.font(
-                                      AppFontSizes.bodySmall),
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              SizedBox(height: 2.h),
-                              Text(
-                                'Conceal food items and choices from the payment link',
-                                style: TextStyle(
-                                  color: mutedTextColor,
-                                  fontSize:
-                                      AppTypography.font(AppFontSizes.caption),
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Switch.adaptive(
-                          value: _hideOrderDetailsForSomeone,
-                          activeTrackColor: purpleColor,
-                          onChanged: (val) {
-                            setState(() {
-                              _hideOrderDetailsForSomeone = val;
-                            });
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                SectionDivider(
-                  margin: EdgeInsets.only(
-                      left: -20.w, right: -20.w, top: 16.h, bottom: 20.h),
-                ),
-
-                // Payment Summary Section
+                // Special Offers Section (separate from Payment Summary)
                 Text(
-                  'Payment Summary',
+                  'Special Offers',
                   style: TextStyle(
                     color: primaryTextColor,
                     fontSize: AppTypography.font(AppFontSizes.bodyLarge),
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
-                SizedBox(height: 16.h),
-
-                // Special Offers & Promo Banner
+                SizedBox(height: 12.h),
                 Container(
                   width: double.infinity,
                   padding: EdgeInsets.all(16.w),
@@ -4759,7 +4783,21 @@ class _CheckoutOrdersSummaryScreenState
                     ],
                   ),
                 ),
-                SizedBox(height: 20.h),
+                SectionDivider(
+                  margin: EdgeInsets.only(
+                      left: -20.w, right: -20.w, top: 16.h, bottom: 16.h),
+                ),
+
+                // Payment Summary Section
+                Text(
+                  'Payment Summary',
+                  style: TextStyle(
+                    color: primaryTextColor,
+                    fontSize: AppTypography.font(AppFontSizes.bodyLarge),
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                SizedBox(height: 16.h),
 
                 // Fee Breakdown Lines
                 Row(
@@ -4877,6 +4915,30 @@ class _CheckoutOrdersSummaryScreenState
                     ),
                   ],
                 ),
+                if (_itemPromoSavings > 0) ...[
+                  SizedBox(height: 10.h),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Promo Discount (Promo)',
+                        style: TextStyle(
+                          color: const Color(0xFF16A34A),
+                          fontSize: AppTypography.font(AppFontSizes.bodyMedium),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        '-${_formatCurrency(_itemPromoSavings)}',
+                        style: TextStyle(
+                          color: const Color(0xFF16A34A),
+                          fontSize: AppTypography.font(AppFontSizes.bodyMedium),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 if (_discountAmount > 0) ...[
                   SizedBox(height: 10.h),
                   Row(
@@ -4910,7 +4972,7 @@ class _CheckoutOrdersSummaryScreenState
                       style: TextStyle(
                         color: primaryTextColor,
                         fontSize: AppTypography.font(AppFontSizes.bodyLarge),
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
                     Text(
@@ -4918,11 +4980,147 @@ class _CheckoutOrdersSummaryScreenState
                       style: TextStyle(
                         color: primaryTextColor,
                         fontSize: AppTypography.font(AppFontSizes.bodyLarge),
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w900,
                       ),
                     ),
                   ],
                 ),
+                SectionDivider(
+                  margin: EdgeInsets.only(
+                      left: -20.w, right: -20.w, top: 16.h, bottom: 16.h),
+                ),
+
+                // Payment Method Section (moved below Payment Summary)
+                Text(
+                  'Payment Method',
+                  style: TextStyle(
+                    color: primaryTextColor,
+                    fontSize: AppTypography.font(AppFontSizes.bodyLarge),
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                SizedBox(height: 12.h),
+                InkWell(
+                  onTap: _showChoosePaymentMethodBottomSheet,
+                  borderRadius: BorderRadius.circular(16.r),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4.h),
+                    child: Row(
+                      children: [
+                        Icon(
+                          LucideIcons.creditCard,
+                          color: primaryTextColor,
+                          size: 22.sp,
+                        ),
+                        SizedBox(width: 14.w),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                paymentName.isNotEmpty
+                                    ? paymentName
+                                    : 'Choose Payment Method',
+                                style: TextStyle(
+                                  color: primaryTextColor,
+                                  fontSize: AppTypography.font(
+                                      AppFontSizes.bodyMedium),
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              SizedBox(height: 2.h),
+                              Text(
+                                'Tap to change payment option',
+                                style: TextStyle(
+                                  color: mutedTextColor,
+                                  fontSize: AppTypography.font(
+                                      AppFontSizes.caption),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          LucideIcons.chevronRight,
+                          color: mutedTextColor,
+                          size: 20.sp,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Privacy Toggle when Have Someone Pay is active
+                if (_selectedPayment?['type'] == 'someone') ...[
+                  SizedBox(height: 12.h),
+                  Container(
+                    width: double.infinity,
+                    padding:
+                        EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppTheme.darkSurface
+                          : AppTheme.lightInputFill,
+                      borderRadius: BorderRadius.circular(16.r),
+                      border: Border.all(color: borderColor, width: 1),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: EdgeInsets.all(8.w),
+                          decoration: BoxDecoration(
+                            color: purpleColor.withValues(alpha: 0.1),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            _hideOrderDetailsForSomeone
+                                ? LucideIcons.eyeOff
+                                : LucideIcons.eye,
+                            color: purpleColor,
+                            size: 18.sp,
+                          ),
+                        ),
+                        SizedBox(width: 12.w),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Hide order details',
+                                style: TextStyle(
+                                  color: primaryTextColor,
+                                  fontSize: AppTypography.font(
+                                      AppFontSizes.bodySmall),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              SizedBox(height: 2.h),
+                              Text(
+                                'Conceal food items and choices from the payment link',
+                                style: TextStyle(
+                                  color: mutedTextColor,
+                                  fontSize:
+                                      AppTypography.font(AppFontSizes.caption),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch.adaptive(
+                          value: _hideOrderDetailsForSomeone,
+                          activeTrackColor: purpleColor,
+                          onChanged: (val) {
+                            setState(() {
+                              _hideOrderDetailsForSomeone = val;
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

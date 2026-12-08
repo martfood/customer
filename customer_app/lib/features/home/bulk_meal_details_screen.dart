@@ -361,20 +361,6 @@ class _BulkMealDetailsScreenState extends State<BulkMealDetailsScreen> {
 
       if (mounted) {
         setState(() => _submitting = false);
-        if (!silent) {
-          ScaffoldMessenger.of(context).hideCurrentSnackBar();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Added ${_quantity}x ${opt['label'] ?? 'Bulk item'} to Bulk Cart',
-              ),
-              action: SnackBarAction(
-                label: 'View Cart',
-                onPressed: () => context.push('/cart'),
-              ),
-            ),
-          );
-        }
       }
       return true;
     } catch (e) {
