@@ -3468,8 +3468,8 @@ class _CheckoutOrdersSummaryScreenState
                   'Order Summary',
                   style: TextStyle(
                     color: primaryTextColor,
-                    fontSize: AppTypography.font(AppFontSizes.bodyLarge),
-                    fontWeight: FontWeight.w800,
+                    fontSize: AppTypography.font(AppFontSizes.titleMedium),
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
                 SizedBox(height: 12.h),
@@ -3970,8 +3970,8 @@ class _CheckoutOrdersSummaryScreenState
                               style: TextStyle(
                                 color: primaryTextColor,
                                 fontSize:
-                                    AppTypography.font(AppFontSizes.bodyMedium),
-                                fontWeight: FontWeight.w800,
+                                    AppTypography.font(AppFontSizes.titleMedium),
+                                fontWeight: FontWeight.w900,
                               ),
                             ),
                             SizedBox(height: 4.h),
@@ -4254,7 +4254,7 @@ class _CheckoutOrdersSummaryScreenState
                   'Vendor',
                   style: TextStyle(
                     color: primaryTextColor,
-                    fontSize: AppTypography.font(AppFontSizes.bodyLarge),
+                    fontSize: AppTypography.font(AppFontSizes.titleMedium),
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -4391,7 +4391,7 @@ class _CheckoutOrdersSummaryScreenState
                       'Deliver to',
                       style: TextStyle(
                         color: primaryTextColor,
-                        fontSize: AppTypography.font(AppFontSizes.bodyLarge),
+                        fontSize: AppTypography.font(AppFontSizes.titleMedium),
                         fontWeight: FontWeight.w900,
                       ),
                     ),
@@ -4604,7 +4604,7 @@ class _CheckoutOrdersSummaryScreenState
                             style: TextStyle(
                               color: primaryTextColor,
                               fontSize:
-                                  AppTypography.font(AppFontSizes.bodyLarge),
+                                  AppTypography.font(AppFontSizes.titleMedium),
                               fontWeight: FontWeight.w900,
                             ),
                           ),
@@ -4658,7 +4658,7 @@ class _CheckoutOrdersSummaryScreenState
                   'Special Offers',
                   style: TextStyle(
                     color: primaryTextColor,
-                    fontSize: AppTypography.font(AppFontSizes.bodyLarge),
+                    fontSize: AppTypography.font(AppFontSizes.titleMedium),
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -4793,7 +4793,7 @@ class _CheckoutOrdersSummaryScreenState
                   'Payment Summary',
                   style: TextStyle(
                     color: primaryTextColor,
-                    fontSize: AppTypography.font(AppFontSizes.bodyLarge),
+                    fontSize: AppTypography.font(AppFontSizes.titleMedium),
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -4971,7 +4971,7 @@ class _CheckoutOrdersSummaryScreenState
                       'Total',
                       style: TextStyle(
                         color: primaryTextColor,
-                        fontSize: AppTypography.font(AppFontSizes.bodyLarge),
+                        fontSize: AppTypography.font(AppFontSizes.titleMedium),
                         fontWeight: FontWeight.w900,
                       ),
                     ),
@@ -4979,7 +4979,7 @@ class _CheckoutOrdersSummaryScreenState
                       _formatCurrency(_totalPrice),
                       style: TextStyle(
                         color: primaryTextColor,
-                        fontSize: AppTypography.font(AppFontSizes.bodyLarge),
+                        fontSize: AppTypography.font(AppFontSizes.titleMedium),
                         fontWeight: FontWeight.w900,
                       ),
                     ),
@@ -4995,7 +4995,7 @@ class _CheckoutOrdersSummaryScreenState
                   'Payment Method',
                   style: TextStyle(
                     color: primaryTextColor,
-                    fontSize: AppTypography.font(AppFontSizes.bodyLarge),
+                    fontSize: AppTypography.font(AppFontSizes.titleMedium),
                     fontWeight: FontWeight.w900,
                   ),
                 ),
